@@ -1,3 +1,5 @@
+import { useOfflineDownloadStore } from '../stores/offline-downloads-store';
+import { toLocalImageUri } from '../utils/offline-paths';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -173,7 +175,10 @@ function QueueItem({
     ],
   );
   const isActive = currentSongId === item.id;
-  const coverUri = subsonicService.getCoverArtUrl(item.coverArt, 48);
+  const offlineSong = useOfflineDownloadStore(state => state.songs[item.id]);
+  const coverUri = (offlineSong?.status === 'completed' && offlineSong.artworkPath)
+    ? toLocalImageUri(offlineSong.artworkPath)
+    : (item.coverArt ? subsonicService.getCoverArtUrl(item.coverArt, 48) : null);
   return (
     <Pressable
       onLongPress={() => openSongMenu(item)}
@@ -636,8 +641,15 @@ function NowPlayingScreen() {
     currentSong?.artists ? formatArtists(currentSong?.artists || []) : currentStationSong?.track.artist.trim() ?? '';
 
   const coverUrl = useMemo(() => {
-    if (currentSong?.coverArt) {
-      return subsonicService.getCoverArtUrl(currentSong.coverArt);
+    if (currentSong) {
+      const offlineSong = useOfflineDownloadStore.getState().songs[currentSong.id];
+      if (offlineSong?.status === 'completed' && offlineSong.artworkPath) {
+        return toLocalImageUri(offlineSong.artworkPath);
+      }
+      if (currentSong.coverArt) {
+        return subsonicService.getCoverArtUrl(currentSong.coverArt);
+      }
+      return subsonicService.getCoverArtUrl(currentSong.id);
     }
 
     if (currentStationSong) return currentStationSong.albumArt.imageUrl;

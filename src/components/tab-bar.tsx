@@ -1,3 +1,5 @@
+import { useOfflineDownloadStore } from '../stores/offline-downloads-store';
+import { toLocalImageUri } from '../utils/offline-paths';
 /** eslint-disable react-native/no-inline-styles */
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -52,7 +54,11 @@ function TabBar({
 
   const coverUrl = useMemo(() => {
     if (currentSong) {
-      return subsonicService.getCoverArtUrl(currentSong.id);
+      const offlineSong = useOfflineDownloadStore.getState().songs[currentSong.id];
+      if (offlineSong?.status === 'completed' && offlineSong.artworkPath) {
+        return toLocalImageUri(offlineSong.artworkPath);
+      }
+      return subsonicService.getCoverArtUrl(currentSong.coverArt || currentSong.id);
     } else if (currentStationSong && currentStationSong.albumArt) {
       return currentStationSong.albumArt.imageUrl;
     } else if (currentStation) {

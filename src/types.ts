@@ -6,6 +6,30 @@ export type MainTabParamList = {
   Search: undefined;
 };
 
+export type CommonStackParamList = {
+  AlbumList: { pageTitle: string; albums: any[] };
+  Album: { pageTitle: string; album: any };
+  ArtistDetail: { pageTitle: string; artist: any };
+  StationList: { pageTitle: string; stations: any[] };
+  Playlist: { pageTitle: string; playlist: any };
+  Curation: { pageTitle: string; curation: any };
+  Login: undefined;
+};
+
+export type LibraryStackParamList = CommonStackParamList & {
+  LibraryMain: undefined;
+  Tracks: undefined;
+  Albums: undefined;
+  Artist: undefined;
+  Playlists: undefined;
+  Curations: undefined;
+  Stations: undefined;
+  CreatePlaylist: undefined;
+  CreateCuration: undefined;
+  CreateStation: undefined;
+  Downloads: undefined;
+};
+
 export type SetupStackParamList = {
   Welcome: undefined;
   SelectCountry: undefined;
@@ -23,6 +47,7 @@ export type SettingsStackParamList = {
   MusicTransfer: undefined;
   TransferReview: undefined;
   About: undefined;
+  Changelog: { jsonUrl?: string; isModal?: boolean; version?: string } | undefined;
 };
 
 export type RootStackParamList = {
@@ -33,6 +58,7 @@ export type RootStackParamList = {
   NowPlaying: undefined;
   Setup: NavigatorScreenParams<SetupStackParamList>;
   CarHome: undefined;
+  Changelog: { jsonUrl?: string; isModal?: boolean; version?: string } | undefined;
 };
 
 declare global {

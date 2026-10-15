@@ -1,6 +1,8 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react'
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { getItem, setItem, STORES } from '../utils/storage'
 import subsonicService from '../utils/subsonic'
+import { useAudioPlayer } from './audio-player-context'
+import { useOfflineDownloadStore } from '../stores/offline-downloads-store'
 
 interface SubsonicContextType {
   subsonicEnabled: boolean
@@ -17,10 +19,20 @@ export const SubsonicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [subsonicEnabled, setSubsonicEnabledState] = useState<boolean>(true)
   const [isInitialized, setIsInitialized] = useState(false)
   const [loggedIn, setLoggedIn] = useState(false)
+  const { clearQueue } = useAudioPlayer()
+  const wasAvailableRef = useRef(false)
 
   useEffect(() => {
     const unsubscribe = subsonicService.onCredentialsChanged((status) => {
       setLoggedIn(status.configured)
+      if (status.configured) {
+        const accountKey = subsonicService.getAccountKey?.();
+        if (accountKey) {
+          useOfflineDownloadStore.getState().initializeForAccount(accountKey);
+        }
+      } else {
+        useOfflineDownloadStore.getState().initializeForAccount(null);
+      }
     })
 
     return () => {
@@ -43,6 +55,16 @@ export const SubsonicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setSubsonicEnabledState(enabled)
     setItem(STORES.SETTINGS, SUBSONIC_ENABLED_KEY, enabled)
   }, [])
+
+  useEffect(() => {
+    if (!isInitialized) return
+
+    const available = subsonicEnabled && loggedIn
+    if (wasAvailableRef.current && !available) {
+      clearQueue()
+    }
+    wasAvailableRef.current = available
+  }, [subsonicEnabled, loggedIn, isInitialized, clearQueue])
 
   const contextValue = useMemo(
     () => ({ subsonicEnabled, setSubsonicEnabled, isInitialized, loggedIn }),

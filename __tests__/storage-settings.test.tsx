@@ -19,6 +19,7 @@ jest.mock('react-native', () => ({
   ScrollView: 'ScrollView',
   StyleSheet: { create: (styles: unknown) => styles },
   View: 'View',
+  Switch: 'Switch',
 }));
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ goBack: jest.fn() }),

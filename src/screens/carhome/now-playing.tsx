@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Alert, GestureResponderEvent, Image, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { GestureResponderEvent, Image, Pressable, StyleSheet, View } from 'react-native';
 import Text from '../../components/text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -18,6 +18,9 @@ import {
   CarHomeSlotItem,
   useCarHomeSlots,
 } from '../../contexts/carhome-slots-context';
+import LinearGradient from 'react-native-linear-gradient';
+import { Alert } from '../../components/custom-alert-api';
+import { BtCodec } from '../../utils/btCodec';
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) {
@@ -159,6 +162,32 @@ function useNowPlaying() {
   const songBitDepth = currentSong?.bitDepth || 0;
   const songSamplingRate = currentSong?.samplingRate || 0;
   const stationBitrate = currentStation?.bitrate || 0;
+  const [isCodecSynced, setCodecSynced] = useState(false);
+  const [usbDirect, setUsbDirect] = useState(false);
+  const [usbState, setUsbState] = useState<any>(null);
+
+  useEffect(() => {
+    async function checkSync() {
+      setCodecSynced(false);
+      setUsbDirect(false);
+      // Bluetooth
+      try { const c = await BtCodec.getCurrentCodecInfo(); if (c.bitsPerSample === songBitDepth && c.sampleRate === songSamplingRate) setCodecSynced(true); } catch {}
+      // USB - best-effort DIRECT flag from UsbAudioModule playback state
+      try {
+        const { UsbAudio } = await import('../../utils/usbAudio');
+        const st = await UsbAudio.getPlaybackState();
+        setUsbState(st);
+        if (st?.exclusiveGranted && st?.directSupported && st?.appliedSampleRate === songSamplingRate && st?.appliedBitDepth === songBitDepth) setUsbDirect(true);
+        // also update on live param changes
+        const sub = UsbAudio.addListener('UsbAudioParamsApplied', (p: any) => {
+          if (p.appliedSampleRate === songSamplingRate && p.appliedBitDepth === songBitDepth && p.directSupported) setUsbDirect(true); else setUsbDirect(false);
+        });
+        return () => sub.remove();
+      } catch {}
+    }
+    const cleanup = checkSync();
+    return () => { (cleanup as any)?.then?.((fn: any) => fn?.()); };
+  }, [songBitDepth, songSamplingRate]);
 
   const isCdQuality =
     (songBitDepth === 16 && songSamplingRate === 44100) ||
@@ -175,10 +204,8 @@ function useNowPlaying() {
         },
         content: {
           flex: 1,
-          paddingTop: insets.top + 30,
-          paddingBottom: insets.bottom + 20,
-          paddingLeft: 20,
-          paddingRight: insets.right || insets.left || 20
+          paddingLeft: insets.left || 20,
+          paddingRight: insets.right || 20
         },
         backgroundArtwork: {
           position: 'absolute',
@@ -377,14 +404,14 @@ function useNowPlaying() {
           color: '#c2af00',
         },
         controlsRow: {
-          marginTop: 28,
+          marginTop: 8,
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'flex-start',
         },
         iconButton: {
-          width: 48,
-          height: 48,
+          width: 64,
+          height: 64,
           borderRadius: 24,
           alignItems: 'center',
           justifyContent: 'center',
@@ -425,51 +452,6 @@ function useNowPlaying() {
             )}
           </View>
           <View style={{ flex: 1, justifyContent: 'space-between' }}>
-            <View style={styles.controlsRow}>
-              {currentSong && (
-                <>
-                  <Pressable
-                    onPress={toggleShuffle}
-                    style={[
-                      styles.iconButton,
-                      shuffle && styles.bottomRowButtonActive,
-                    ]}
-                  >
-                    <Shuffle
-                      size={22}
-                      color={shuffle ? '#FFFFFF' : colors.textMuted}
-                    />
-                  </Pressable>
-
-                  <Pressable onPress={playPrevious} style={styles.iconButton}>
-                    <SkipBack size={26} color={'#FFFFFF'} />
-                  </Pressable>
-                </>
-              )}
-
-              {currentSong && (
-                <>
-                  <Pressable onPress={playNext} style={styles.iconButton}>
-                    <SkipForward size={26} color={'#FFFFFF'} />
-                  </Pressable>
-
-                  <Pressable
-                    onPress={handleRepeatPress}
-                    style={[
-                      styles.iconButton,
-                      (repeat === 'queue' || repeat === 'track') &&
-                        styles.bottomRowButtonActive,
-                    ]}
-                  >
-                    {repeat === 'track' ? (
-                      <Repeat1 size={22} color={repeatColor} />
-                    ) : (
-                      <Repeat size={22} color={repeatColor} />
-                    )}
-                  </Pressable>
-                </>
-              )}
-            </View>
             <View
               style={{
                 flexDirection: 'row',
@@ -499,89 +481,138 @@ function useNowPlaying() {
                 )}
               </Pressable>
             </View>
+            {currentSong ? (
+              <>
+                <View
+                  onLayout={event =>
+                    setProgressBarWidth(event.nativeEvent.layout.width)
+                  }
+                  onStartShouldSetResponder={() => isSeekable}
+                  onResponderGrant={event => {
+                    setIsDraggingSeek(true);
+                    updateSeekPreview(event);
+                  }}
+                  onResponderMove={updateSeekPreview}
+                  onResponderRelease={commitSeek}
+                  onResponderTerminate={commitSeek}
+                  style={[styles.progressTapArea, !isSeekable && styles.disabled]}
+                >
+                  <View style={styles.progressTrack}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        { width: `${visualProgress * 100}%` },
+                      ]}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.timeRow}>
+                  <Text style={styles.timeText}>{formatTime(currentTime)}</Text>
+                  <Text
+                    style={[
+                      styles.qualityText,
+                      isCdQuality && styles.qualityTextCD,
+                      isLosslessQuality && styles.qualityTextLossless,
+                    ]}
+                  >
+                    {songBitDepth}BIT {(songSamplingRate / 1000).toFixed(1)}KHZ
+                    {isCodecSynced || usbDirect ? ' • DIRECT' : usbState?.connected ? ' • MIX' : ''}
+                  </Text>
+                  <Text style={styles.timeText}>{formatTime(duration)}</Text>
+                </View>
+              </>
+            ) : (
+              currentStation &&
+              currentStation.bitrate &&
+              currentStation.bitrate > 0 && (
+                <View style={[styles.timeRow, { marginHorizontal: 'auto' }]}>
+                  <Text
+                    style={[
+                      styles.qualityText,
+                      isCdQuality && styles.qualityTextCD,
+                      isLosslessQuality && styles.qualityTextLossless,
+                    ]}
+                  >
+                    {currentStation.bitrate}KBPS{' '}
+                      {currentStation.codec.toUpperCase()}
+                  </Text>
+                </View>
+              )
+            )}
           </View>
         </View>
-        {currentSong ? (
-          <>
-            <View
-              onLayout={event =>
-                setProgressBarWidth(event.nativeEvent.layout.width)
-              }
-              onStartShouldSetResponder={() => isSeekable}
-              onResponderGrant={event => {
-                setIsDraggingSeek(true);
-                updateSeekPreview(event);
-              }}
-              onResponderMove={updateSeekPreview}
-              onResponderRelease={commitSeek}
-              onResponderTerminate={commitSeek}
-              style={[styles.progressTapArea, !isSeekable && styles.disabled]}
-            >
-              <View style={styles.progressTrack}>
-                <View
-                  style={[
-                    styles.progressFill,
-                    { width: `${visualProgress * 100}%` },
-                  ]}
+        <View style={styles.controlsRow}>
+          {currentSong && (
+            <>
+              <Pressable
+                onPress={toggleShuffle}
+                style={[
+                  styles.iconButton,
+                  shuffle && styles.bottomRowButtonActive,
+                ]}
+              >
+                <Shuffle
+                  size={30}
+                  color={shuffle ? '#FFFFFF' : colors.textMuted}
                 />
-              </View>
-            </View>
+              </Pressable>
 
-            <View style={styles.timeRow}>
-              <Text style={styles.timeText}>{formatTime(currentTime)}</Text>
-              <Text
+              <Pressable onPress={playPrevious} style={styles.iconButton}>
+                <SkipBack size={30} color={'#FFFFFF'} />
+              </Pressable>
+            </>
+          )}
+
+          {currentSong && (
+            <>
+              <Pressable onPress={playNext} style={styles.iconButton}>
+                <SkipForward size={30} color={'#FFFFFF'} />
+              </Pressable>
+
+              <Pressable
+                onPress={handleRepeatPress}
                 style={[
-                  styles.qualityText,
-                  isCdQuality && styles.qualityTextCD,
-                  isLosslessQuality && styles.qualityTextLossless,
+                  styles.iconButton,
+                  (repeat === 'queue' || repeat === 'track') &&
+                    styles.bottomRowButtonActive,
                 ]}
               >
-                {songBitDepth}BIT {(songSamplingRate / 1000).toFixed(1)}KHZ
-              </Text>
-              <Text style={styles.timeText}>{formatTime(duration)}</Text>
-            </View>
-          </>
-        ) : (
-          currentStation &&
-          currentStation.bitrate &&
-          currentStation.bitrate > 0 && (
-            <View style={[styles.timeRow, { marginHorizontal: 'auto' }]}>
-              <Text
-                style={[
-                  styles.qualityText,
-                  isCdQuality && styles.qualityTextCD,
-                  isLosslessQuality && styles.qualityTextLossless,
-                ]}
-              >
-                {currentStation.bitrate}KBPS{' '}
-                {currentStation.codec.toUpperCase()}
-              </Text>
-            </View>
-          )
-        )}
+                {repeat === 'track' ? (
+                  <Repeat1 size={30} color={repeatColor} />
+                ) : (
+                  <Repeat size={30} color={repeatColor} />
+                )}
+              </Pressable>
+            </>
+          )}
+        </View>
       </View>
       <View
         style={{
           flexDirection: 'row',
           zIndex: 10010,
-          backgroundColor: colors.secondLayer,
           gap: 1,
-          marginRight: insets.right || insets.left,
-          marginLeft: 20,
-          marginBottom: 8,
-          borderRadius: 8,
+          paddingRight: insets.right,
+          paddingLeft: insets.left,
           overflow: "hidden",
-          borderWidth: 1,
-          borderColor: colors.secondLayerThin
+          position: "relative"
         }}
       >
+        <LinearGradient
+          pointerEvents="none"
+          colors={['rgba(0, 0, 0, 0.75)', 'rgba(0, 0, 0, 0)']}
+          start={{ x: 0.5, y: 1 }}
+          end={{ x: 0.5, y: 0 }}
+          style={StyleSheet.absoluteFill}
+        />
         {slots.map((slot, slotPos) => {
           const slotKey = slot ? `${slot.type}-${(slot as any).id ?? slotTitle(slot)}` : `empty-${slotPos}`;
           return (
             <Pressable
               onLongPress={() => handleLongPress(slotPos)}
               key={slotKey}
-              style={{ paddingVertical: 16, flex: 1, paddingHorizontal: 8, backgroundColor: colors.background }}
+              style={[{ paddingVertical: 16, flex: 1, paddingHorizontal: 8 }, slotPos !== 5 && { borderRightWidth: 1, borderColor: colors.secondLayerThin }]}
               android_ripple={{ color: colors.secondLayerThin }}
               onPress={() => handlePress(slot, slotPos)}
             >

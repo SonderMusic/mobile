@@ -1,0 +1,54 @@
+{
+  "releases": [
+    {
+      "version": "1.5.0",
+      "title": "Welcome to Sway 1.5",
+      "description": "Here is everything that is new, improved, and fixed in this update.",
+      "date": "2026-10-15",
+      "items": [
+        {
+          "type": "Added",
+          "title": "Offline Music Downloads",
+          "description": "Download albums, playlists, and liked songs directly to your device storage for seamless listening without an internet connection.",
+          "image": null
+        },
+        {
+          "type": "Added",
+          "title": "Downloads Manager Screen",
+          "description": "Monitor active download progress with real-time indicators, view storage usage statistics, and manage all your offline collections in one place.",
+          "image": null
+        },
+        {
+          "type": "Added",
+          "title": "Cellular Data Controls",
+          "description": "Control whether music downloads are permitted over mobile networks or restricted exclusively to Wi-Fi in Storage Settings.",
+          "image": null
+        },
+        {
+          "type": "Changed",
+          "title": "Enhanced Album Cover Artwork",
+          "description": "Revamped artwork resolution across album details, library views, and player interfaces to seamlessly prefer local cached artwork.",
+          "image": null
+        },
+        {
+          "type": "Changed",
+          "title": "Dynamic Collection Synchronization",
+          "description": "Automatically queues and downloads new tracks added to saved playlists and liked tracks when refreshing your library.",
+          "image": null
+        },
+        {
+          "type": "Fixed",
+          "title": "Android Album Cover Display",
+          "description": "Fixed an issue where local album artwork failed to render on Android devices due to Fresco URI scheme requirements.",
+          "image": null
+        },
+        {
+          "type": "Fixed",
+          "title": "Account Data Clearing on Logout",
+          "description": "Ensures that all downloaded tracks, artwork, and offline database records are thoroughly and securely erased when logging out.",
+          "image": null
+        }
+      ]
+    }
+  ]
+}

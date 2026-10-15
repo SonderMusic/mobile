@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import Text from '../../components/text';
 import { useAppTheme } from '../../contexts/theme-context';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, Library, LogOut, Palette, AudioLines, Upload, HardDrive, Info } from 'lucide-react-native';
+import { ChevronLeft, Library, LogOut, Palette, AudioLines, Upload, HardDrive, Info, Sparkles } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import Row from '../../components/row';
 import AppearanceSettingsScreen from './appearance';
@@ -17,6 +17,7 @@ import NaviloadSettingsScreen from './naviload';
 import TransferReview from './transfer-review';
 import StorageSettingsScreen from './storage';
 import AboutSettingsScreen from './about';
+import ChangelogScreen from '../changelog';
 
 function SettingsScreen() {
   const {
@@ -117,6 +118,10 @@ function SettingsScreen() {
           </Text>
         </Row>
       )}
+      <Row onPress={() => navigation.navigate('Changelog' as never)}>
+        <Sparkles size={20} color={colors.text} />
+        <Text style={{ color: colors.text, fontSize: 18 }}>Changelog</Text>
+      </Row>
       <Row onPress={() => navigation.navigate('About' as never)}>
         <Info size={20} color={colors.text} />
         <Text style={{ color: colors.text, fontSize: 18 }}>About</Text>
@@ -186,6 +191,11 @@ function SettingsNavigator() {
       <SettingsStackNavigator.Screen
         name="TransferReview"
         component={TransferReview}
+      />
+      <SettingsStackNavigator.Screen
+        name="Changelog"
+        component={ChangelogScreen}
+        initialParams={{ isModal: true }}
       />
       <SettingsStackNavigator.Screen
         name="About"

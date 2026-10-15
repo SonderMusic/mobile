@@ -1,33 +1,33 @@
-import { Animated, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Animated, KeyboardAvoidingView, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import Text from '../components/text';
-import { useNavigation } from '@react-navigation/native';
 import { useMemo, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import subsonicService from '../utils/subsonic';
 import { useAppTheme } from '../contexts/theme-context';
-import { KeyboardAvoidingView, useKeyboardAnimation } from 'react-native-keyboard-controller';
+import { useKeyboardAnimation } from 'react-native-keyboard-controller';
+import { ChevronLeft } from 'lucide-react-native';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../types';
 
-function LoginScreen() {
+function SetupOpenSubsonicScreen({ navigation }: NativeStackScreenProps<RootStackParamList>) {
   const {
     theme: { colors },
   } = useAppTheme();
-  const { bottom } = useSafeAreaInsets();
-  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const [serverUrl, setServerUrl] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const { height } = useKeyboardAnimation();
   const handleSave = async () => {
     if (!serverUrl || !username || !password) {
       setError('Please fill in server URL, username, and password');
-      setStatusMsg(null);
       return;
     }
 
     setError(null);
-    setStatusMsg('Saving...');
+    setLoading(true);
 
     try {
       const status = await subsonicService.setCredentials(
@@ -36,22 +36,24 @@ function LoginScreen() {
         serverUrl,
       );
       if (status.success) {
-        setStatusMsg('Credentials saved successfully');
         setPassword('');
 
-        navigation.navigate('Main' as never);
+        navigation.reset({
+          index: 0,
+          routes: [{ name: 'Main' }],
+        });
       } else {
         setError(
           status.error ||
             'Failed to authenticate with the server. Please check your credentials and server URL.',
         );
-        setStatusMsg(null);
       }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'An unexpected error occurred',
       );
-      setStatusMsg(null);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -60,17 +62,21 @@ function LoginScreen() {
       StyleSheet.create({
         container: {
           flex: 1,
-          gap: 16,
-          paddingBottom: bottom + 32,
+          gap: 32,
+          paddingBottom: insets.bottom + 32,
           width: '100%',
-          justifyContent: 'center',
-          alignItems: 'center',
+          justifyContent: 'flex-start',
+          alignItems: 'flex-start',
         },
         title: {
           color: colors.text,
-          fontSize: 30,
-          fontWeight: '100',
-          textAlign: 'center',
+          fontSize: 25,
+          fontWeight: '300',
+        },
+        subtitle: {
+          color: colors.textMuted,
+          fontSize: 16,
+          fontWeight: '300',
         },
         pageContainer: {
           maxHeight: 520,
@@ -80,18 +86,16 @@ function LoginScreen() {
           paddingHorizontal: 20,
         },
         form: {
-          gap: 12,
+          gap: 16,
         },
         fieldGroup: {
-          gap: 6,
+          gap: 8,
         },
         label: {
           color: colors.text,
-          opacity: 0.7,
           fontSize: 12,
-          fontWeight: '700',
-          textTransform: 'uppercase',
           letterSpacing: 0.5,
+          marginLeft: 4,
         },
         input: {
           borderRadius: 12,
@@ -137,13 +141,10 @@ function LoginScreen() {
         nextButtonContainer: {
           overflow: 'hidden',
           borderRadius: 64,
-          borderColor: '#97979F0A',
-          borderWidth: 1,
-          backgroundColor: 'rgba(34, 197, 94, 0.24)',
           textAlign: 'center',
-          marginHorizontal: 16,
+          marginHorizontal: 32,
           position: 'absolute',
-          bottom: 16 + bottom,
+          bottom: 16 + insets.bottom,
           transform: [{ translateY: height }],
           left: 0,
           right: 0,
@@ -156,6 +157,7 @@ function LoginScreen() {
           paddingVertical: 16,
           flexShrink: 0,
           justifyContent: 'center',
+          backgroundColor: colors.primary,
         },
         previousButtonContainer: {
           overflow: 'hidden',
@@ -181,22 +183,41 @@ function LoginScreen() {
         row: {
           flexDirection: 'row',
         },
+        backButton: {
+          padding: 8,
+          borderRadius: 64,
+          marginRight: 8,
+          backgroundColor: colors.secondLayerThin,
+          borderColor: colors.faint,
+          borderWidth: 1,
+          minWidth: 0,
+          zIndex: 1000,
+          marginLeft: 16,
+          marginTop: insets.top + 16,
+        },
+        header: {
+          marginLeft: 16,
+        },
       }),
-    [bottom, colors.secondLayerThin, colors.text, height],
+    [insets, colors, height],
   );
 
   return (
-    <KeyboardAvoidingView behavior={"padding"} keyboardVerticalOffset={100} style={styles.container}>
-      <Text style={styles.title}>Log in to Subsonic</Text>
+    <KeyboardAvoidingView
+      behavior={'padding'}
+      keyboardVerticalOffset={100}
+      style={styles.container}
+    >
+      <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+        <ChevronLeft size={24} color={colors.text} />
+      </Pressable>
+      <View style={styles.header}>
+        <Text style={styles.title}>Welcome Back</Text>
+        <Text style={styles.subtitle}>Enter your OpenSubsonic credentials</Text>
+      </View>
       <View style={styles.pageContainer}>
         {error && (
           <Text style={[styles.statusText, styles.errorText]}>{error}</Text>
-        )}
-
-        {statusMsg && !error && (
-          <Text style={[styles.statusText, styles.successText]}>
-            {statusMsg}
-          </Text>
         )}
 
         <View style={styles.form}>
@@ -221,7 +242,7 @@ function LoginScreen() {
               autoCorrect={false}
               value={username}
               onChangeText={setUsername}
-              placeholder="admin"
+              placeholder="Your username"
               placeholderTextColor="#A1A1AA"
               style={styles.input}
             />
@@ -235,7 +256,7 @@ function LoginScreen() {
               secureTextEntry
               value={password}
               onChangeText={setPassword}
-              placeholder="••••••••"
+              placeholder="Your password"
               placeholderTextColor="#A1A1AA"
               style={styles.input}
             />
@@ -245,15 +266,20 @@ function LoginScreen() {
 
       <Animated.View style={styles.nextButtonContainer}>
         <Pressable
-          style={styles.nextButton}
+          style={[styles.nextButton, loading ? { opacity: 0.5 } : {}]}
           android_ripple={{ color: 'rgba(34, 197, 94, 0.4)' }}
           onPress={handleSave}
+          disabled={loading}
         >
-          <Text style={styles.nextButtonText}>Log In</Text>
+          {loading ? (
+            <ActivityIndicator color={colors.text} size={16} />
+          ) : (
+            <Text style={styles.nextButtonText}>Log In</Text>
+          )}
         </Pressable>
       </Animated.View>
     </KeyboardAvoidingView>
   );
 }
 
-export default LoginScreen;
+export default SetupOpenSubsonicScreen;

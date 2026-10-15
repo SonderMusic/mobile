@@ -6,6 +6,7 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   View,
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -22,6 +23,8 @@ import {
   releaseStoragePlayback,
   type StorageStats,
 } from '../../services/storage-service';
+import { useOfflineDownloadStore } from '../../stores/offline-downloads-store';
+import { downloadManager } from '../../services/download-manager';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error
@@ -44,6 +47,27 @@ export default function StorageSettingsScreen() {
   const [clearing, setClearing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const currentAccountKey = useOfflineDownloadStore(state => state.currentAccountKey);
+  const songs = useOfflineDownloadStore(state => state.songs);
+  const lists = useOfflineDownloadStore(state => state.lists);
+  const cellularAllowed = useOfflineDownloadStore(state => state.settings.cellularAllowed);
+  const setCellularAllowed = useOfflineDownloadStore(state => state.setCellularAllowed);
+
+  const offlineUsage = useMemo(() => {
+    let totalBytes = 0;
+    let completedSongs = 0;
+    for (const song of Object.values(songs)) {
+      if (song.status === 'completed') {
+        totalBytes += song.fileSize;
+        completedSongs++;
+      }
+    }
+    return {
+      totalBytes,
+      totalSongs: completedSongs,
+      totalLists: Object.keys(lists).length,
+    };
+  }, [songs, lists]);
   const busy = useRef(false);
   const confirming = useRef(false);
   const mounted = useRef(true);
@@ -155,6 +179,26 @@ export default function StorageSettingsScreen() {
     }
   }, [stop, clearQueue]);
 
+  const confirmClearOffline = useCallback(() => {
+    if (!currentAccountKey) return;
+    Alert.alert(
+      'Clear all offline downloads?',
+      'All downloaded albums, playlists and liked songs will be removed from this device. They can be downloaded again when connected to the network.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove All',
+          style: 'destructive',
+          onPress: async () => {
+            await downloadManager.clearAccount(currentAccountKey);
+            Alert.alert('Downloads cleared', 'All offline music files have been removed.');
+          },
+        },
+      ],
+      { cancelable: true },
+    );
+  }, [currentAccountKey]);
+
   const confirmClear = useCallback(() => {
     if (busy.current || confirming.current) {
       return;
@@ -204,14 +248,11 @@ export default function StorageSettingsScreen() {
         },
         title: { fontSize: 32, fontWeight: '100', color: colors.text },
         content: {
-          paddingHorizontal: 16,
           paddingBottom: insets.bottom + 140,
           gap: 16,
         },
         row: {
-          paddingVertical: 16,
-          borderBottomWidth: 1,
-          borderBottomColor: colors.secondLayerThin,
+          padding: 16,
           gap: 6,
         },
         label: { color: colors.text, fontSize: 15, fontWeight: '600' },
@@ -224,6 +265,7 @@ export default function StorageSettingsScreen() {
           borderWidth: 1,
           borderColor: colors.faint,
           backgroundColor: colors.secondLayerThin,
+          marginHorizontal: 16,
           alignItems: 'center',
         },
         destructive: {
@@ -262,6 +304,39 @@ export default function StorageSettingsScreen() {
           />
         }
       >
+        <View style={styles.row}>
+          <Text style={styles.label}>Offline downloads</Text>
+          <Text style={styles.value}>
+            {formatStorageBytes(offlineUsage.totalBytes)}
+          </Text>
+          <Text style={styles.description}>
+            {offlineUsage.totalSongs} offline {offlineUsage.totalSongs === 1 ? 'track' : 'tracks'} across {offlineUsage.totalLists} {offlineUsage.totalLists === 1 ? 'collection' : 'collections'}. Downloaded songs play locally without buffering or data usage.
+          </Text>
+        </View>
+        <Pressable onPress={() => {
+            setCellularAllowed(!cellularAllowed)
+          }} android_ripple={{ color: colors.secondLayer }} style={[styles.row, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+          <View style={{ flex: 1, paddingRight: 16 }}>
+            <Text style={styles.label}>Download over cellular</Text>
+            <Text style={styles.description}>
+              When disabled, downloads only proceed over Wi-Fi connections.
+            </Text>
+          </View>
+          <Switch
+            value={cellularAllowed}
+            onValueChange={setCellularAllowed}
+          />
+        </Pressable>
+        {offlineUsage.totalSongs > 0 && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={disabled}
+            style={[styles.button, disabled && styles.disabled]}
+            onPress={confirmClearOffline}
+          >
+            <Text style={styles.destructive}>Clear all offline downloads</Text>
+          </Pressable>
+        )}
         <View style={styles.row}>
           <Text style={styles.label}>App cache</Text>
           <Text style={styles.value}>
@@ -326,7 +401,7 @@ export default function StorageSettingsScreen() {
         >
           <Text style={styles.destructive}>Clear cache</Text>
         </Pressable>
-        <Text style={styles.description}>
+        <Text style={[styles.description, { marginHorizontal: 16}]}>
           Settings, credentials, your library and files saved outside the app
           cache are kept.
           Cache may grow again during normal use. Clearing stops playback and

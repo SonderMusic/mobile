@@ -10,6 +10,7 @@ import Text from './text';
 import { SubsonicAlbum, SubsonicSong } from '../types/subsonic';
 import { useAppTheme } from '../contexts/theme-context';
 import subsonicService from '../utils/subsonic';
+import { downloadManager } from '../services/download-manager';
 import { useAudioPlayer } from '../contexts/audio-player-context';
 import { useNavigation } from '@react-navigation/native';
 import { Play } from 'lucide-react-native/icons';
@@ -203,10 +204,18 @@ export const FeaturedAlbum: React.FC<FeaturedAlbumProps> = ({
 
   useEffect(() => {
     if (!album) return;
-    const url = album.coverArt
-      ? subsonicService.getCoverArtUrl(album.coverArt) || undefined
-      : undefined;
-    setCoverUrl(url);
+    let isMounted = true;
+    downloadManager.resolveArtworkUri({
+      listId: album.id,
+      coverArtId: album.coverArt,
+    }).then(resolved => {
+      if (isMounted) {
+        setCoverUrl(resolved || undefined);
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
   }, [album]);
 
   useEffect(() => {

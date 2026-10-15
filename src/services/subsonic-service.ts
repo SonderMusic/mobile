@@ -11,6 +11,9 @@ import {
 } from '../types/subsonic';
 import crypto from 'react-native-quick-crypto';
 import { deleteItem, getItem, setItem, STORES } from '../utils/storage';
+import { getAccountKey } from '../utils/offline-paths';
+import { useOfflineDownloadStore } from '../stores/offline-downloads-store';
+import { downloadManager } from './download-manager';
 
 async function fetchJsonChecked(url: string, init?: RequestInit) {
   const response = await fetch(url, init);
@@ -101,6 +104,12 @@ export class SubsonicService implements ISubsonicService {
       console.error('Failed to load Subsonic credentials:', error);
       this.credentials = null;
     } finally {
+      if (this.credentials) {
+        const accountKey = getAccountKey(this.credentials.serverUrl, this.credentials.username);
+        useOfflineDownloadStore.getState().initializeForAccount(accountKey);
+      } else {
+        useOfflineDownloadStore.getState().initializeForAccount(null);
+      }
       this.emitCredentialsChanged();
     }
   }
@@ -112,6 +121,7 @@ export class SubsonicService implements ISubsonicService {
     try {
       if (!this.credentials) {
         this.store.delete('credentials');
+        useOfflineDownloadStore.getState().initializeForAccount(null);
         return;
       }
 
@@ -125,6 +135,8 @@ export class SubsonicService implements ISubsonicService {
         hashedPassword: encryptedPassword,
         passwordSalt: encryptedSalt,
       });
+      const accountKey = getAccountKey(this.credentials.serverUrl, this.credentials.username);
+      useOfflineDownloadStore.getState().initializeForAccount(accountKey);
     } catch {
       throw new SubsonicError(
         'Failed to save credentials to storage',
@@ -210,14 +222,31 @@ export class SubsonicService implements ISubsonicService {
    * Clear stored credentials
    */
   async clearCredentials(): Promise<SubsonicCommandResult> {
+    const prevCredentials = this.credentials;
+    if (prevCredentials) {
+      const accountKey = getAccountKey(prevCredentials.serverUrl, prevCredentials.username);
+      downloadManager.clearAccount(accountKey).catch(err => {
+        console.warn('Failed to clear offline downloads on logout:', err);
+      });
+    }
+
     this.credentials = null;
     try {
       await this.saveCredentials();
+      useOfflineDownloadStore.getState().initializeForAccount(null);
       this.emitCredentialsChanged();
       return { success: true };
     } catch {
       throw new SubsonicError('Failed to clear credentials', 'STORAGE_ERROR');
     }
+  }
+
+  /**
+   * Get deterministic account key for current credentials
+   */
+  getAccountKey(): string | null {
+    if (!this.credentials) return null;
+    return getAccountKey(this.credentials.serverUrl, this.credentials.username);
   }
 
   /**

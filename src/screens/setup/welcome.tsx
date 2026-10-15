@@ -1,14 +1,13 @@
 import { StyleSheet, View } from 'react-native';
 import Text from '../../components/text';
-import Wordmark from '../../components/wordmark';
+import Logo from '../../components/icons/logo';
 import { useMemo } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '../../contexts/theme-context';
-import BlurredSpotsBackground from '../../components/blurred-spots-background';
 import TouchableScale from '../../components/touchable-scale';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SetupStackParamList } from '../../types';
-import { getItem, STORES } from '../../utils/storage';
+import AuroraBackground from '../../components/aurora-background';
 
 type Props = NativeStackScreenProps<SetupStackParamList, 'Welcome'>;
 
@@ -16,17 +15,18 @@ function WelcomeScreen({ navigation }: Props) {
   const {
     theme: { colors },
   } = useAppTheme();
-  const { bottom } = useSafeAreaInsets();
+  const insets = useSafeAreaInsets();
 
   const styles = useMemo(
     () =>
       StyleSheet.create({
         container: {
           flex: 1,
-          justifyContent: 'center',
-          alignItems: 'center',
-          padding: 64,
+          padding: 32,
           position: 'static',
+          justifyContent: 'flex-start',
+          alignItems: 'flex-start',
+          paddingTop: insets.top + 16
         },
         nextButtonContainer: {
           boxShadow: 'inset 0 1px 0 #97979F0A',
@@ -35,7 +35,7 @@ function WelcomeScreen({ navigation }: Props) {
         },
         nextButton: {
           position: 'absolute',
-          bottom: bottom + 32,
+          bottom: insets.bottom + 32,
           borderRadius: 64,
           left: 32,
           right: 32,
@@ -53,21 +53,20 @@ function WelcomeScreen({ navigation }: Props) {
           width: '100%',
         },
       }),
-    [bottom, colors],
+    [insets, colors],
   );
 
   return (
     <View style={styles.container}>
-      <BlurredSpotsBackground/>
-      <Text style={{ color: colors.text, fontSize: 30, fontWeight: '100' }}>
-        Welcome to
+      <AuroraBackground style={StyleSheet.absoluteFill} />
+      <Logo size={50} fill={colors.text} />
+      <Text style={{ color: colors.text, fontSize: 20, fontWeight: '100' }}>
+        Welcome to a better listening experience
       </Text>
-      <Wordmark style={{ fill: colors.text }} height={50} width={'100%'} />
       <TouchableScale
         style={styles.nextButton}
         onPress={() => {
-          navigation.navigate({ name: 'SelectCountry' } as never);
-          console.log(getItem(STORES.SETTINGS, 'app-setup-completed'))
+          navigation.navigate('SelectCountry');
         }}
       >
         <Text style={styles.nextButtonText}>Let's Start</Text>

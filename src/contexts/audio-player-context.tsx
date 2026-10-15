@@ -16,8 +16,13 @@ import {
   type CastState,
 } from '@dablulite/rn-audio-stream';
 import TrackPlayer from 'react-native-track-player';
+import { Platform } from 'react-native';
+import RNFS from 'react-native-fs';
+import NetInfo from '@react-native-community/netinfo';
+import { useOfflineDownloadStore } from '../stores/offline-downloads-store';
+import { toLocalImageUri } from '../utils/offline-paths';
 import { SubsonicSong } from '../types/subsonic';
-import { SubsonicService } from '../services/subsonic-service';
+import subsonicService from '../utils/subsonic';
 import { getItem, setItem, STORES } from '../utils/storage';
 import {
   AlbumArtResult,
@@ -163,7 +168,6 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
   // The ref is populated once during init and never changes for the lifetime of
   // this provider instance.
   const playerRef = useRef<AudioPlayer | null>(null);
-  const subsonicServiceRef = useRef<SubsonicService>(new SubsonicService());
   const songMapRef = useRef<Map<string, SubsonicSong>>(new Map());
   const lastAppliedCodecRef = useRef<string | null>(null);
 
@@ -226,10 +230,42 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
-  const toSongTrack = useCallback(async (song: SubsonicSong): Promise<Track | null> => {
-    // Caching disconnected — always stream directly. Cache will be re-implemented
-    // inside rn-audio-stream closer to RNTP for instant playback / seamless switch.
-    const streamUrl = subsonicServiceRef.current.generateStreamUrl(song.id);
+  const toSongTrack = useCallback(async (song: SubsonicSong, offline: boolean): Promise<Track | null> => {
+    // Check if song has been downloaded offline
+    const downloadedSong = useOfflineDownloadStore.getState().getSong(song.id);
+    if (downloadedSong?.status === 'completed' && downloadedSong.filePath) {
+      try {
+        const fileExists = await RNFS.exists(downloadedSong.filePath);
+        if (fileExists) {
+          let artworkUri: string | undefined = undefined;
+          if (downloadedSong.artworkPath) {
+            const artExists = await RNFS.exists(downloadedSong.artworkPath);
+            if (artExists) {
+              artworkUri = toLocalImageUri(downloadedSong.artworkPath) ?? undefined;
+            }
+          }
+          if (!artworkUri && song.coverArt) {
+            artworkUri = subsonicService.getCoverArtUrl(song.coverArt) ?? undefined;
+          }
+
+          const localUrl = toLocalImageUri(downloadedSong.filePath) ?? downloadedSong.filePath;
+          return {
+            id: song.id,
+            url: localUrl,
+            title: song.title,
+            artist: song.artist,
+            album: song.album,
+            duration: song.duration,
+            artwork: artworkUri,
+          };
+        }
+      } catch (e) {
+        console.warn('[AudioPlayer] Error checking local file:', e);
+      }
+    }
+
+    if (offline) return null;
+    const streamUrl = subsonicService.generateStreamUrl(song.id);
     if (!streamUrl) return null;
     return {
       id: song.id,
@@ -239,7 +275,7 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
       album: song.album,
       duration: song.duration,
       artwork: song.coverArt
-        ? subsonicServiceRef.current.getCoverArtUrl(song.coverArt) ?? undefined
+        ? subsonicService.getCoverArtUrl(song.coverArt) ?? undefined
         : undefined,
     };
   }, []);
@@ -272,10 +308,12 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
 
   const buildPlayableQueue = useCallback(
     async (songs: SubsonicSong[]): Promise<PlayableTrack[]> => {
+      const network = await NetInfo.fetch().catch(() => null);
+      const offline = network?.isConnected === false || network?.isInternetReachable === false;
       const playable: PlayableTrack[] = [];
       for (const song of songs) {
         songMapRef.current.set(song.id, song);
-        const track = await toSongTrack(song);
+        const track = await toSongTrack(song, offline);
         if (track) playable.push({ song, track });
       }
       return playable;
@@ -1120,15 +1158,38 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
   );
 
   const clearQueue = useCallback(() => {
-    runQueueMutationSync(() => {
-      setOriginalQueue([]);
-      setShuffledQueue([]);
-      setCurrentSongId(null);
-      setCurrentSong(null);
-      songMapRef.current.clear();
-      playerRef.current?.clearQueue().catch(() => undefined);
+    runQueueMutation(async () => {
+      const player = await ensurePlayer();
+      try {
+        if (player) {
+          await player.stop();
+          await player.clearQueue();
+        }
+      } finally {
+        clearStationSongPollingTimer();
+        clearStationPlayHistory();
+        setCurrentStation(null);
+        setCurrentStationSong(null);
+        setOriginalQueue([]);
+        setShuffledQueue([]);
+        setCurrentSongId(null);
+        setCurrentSong(null);
+        setIsPlaying(false);
+        setDuration(0);
+        setCurrentTime(0);
+        setIsSeekable(false);
+        songMapRef.current.clear();
+        lastAppliedCodecRef.current = null;
+      }
+    }).catch(err => {
+      setError(err instanceof Error ? err.message : 'Failed to clear playback queue');
     });
-  }, [runQueueMutationSync]);
+  }, [
+    clearStationPlayHistory,
+    clearStationSongPollingTimer,
+    ensurePlayer,
+    runQueueMutation,
+  ]);
 
   const removeFromQueue = useCallback(
     (songId: string) => {

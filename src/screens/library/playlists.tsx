@@ -1,3 +1,7 @@
+import { useOfflineDownloadStore } from '../../stores/offline-downloads-store';
+import { toLocalImageUri } from '../../utils/offline-paths';
+import { getOfflineListSongs, mergeOfflinePlaylists } from '../../utils/offline-library';
+import { useNetInfo } from '@react-native-community/netinfo';
 import { useMemo, useState, useCallback } from 'react';
 import { Alert, FlatList, Image, Pressable, StyleSheet, View } from 'react-native';
 import Text from '../../components/text';
@@ -21,6 +25,7 @@ function PlaylistsScreen() {
   const { openFlyout } = useFlyout();
   const navigation = useNavigation();
   const { openSaveToSlotMenu } = useCarHomeSlots();
+  const offlineLists = useOfflineDownloadStore(state => state.lists);
   const {
     playlists,
     loading,
@@ -28,12 +33,26 @@ function PlaylistsScreen() {
     deletePlaylist,
     updatePlaylist,
   } = usePlaylists();
-  const { playSong } = useAudioPlayer();
+  const offlineSongs = useOfflineDownloadStore(state => state.songs);
+  const { isConnected, isInternetReachable } = useNetInfo();
+  const isOffline = isConnected === false || isInternetReachable === false;
+  const libraryPlaylists = useMemo(() => {
+    const merged = mergeOfflinePlaylists(playlists, offlineLists, offlineSongs);
+    return isOffline
+      ? merged.filter(playlist => getOfflineListSongs(playlist.id, offlineLists, offlineSongs).length > 0)
+      : merged;
+  }, [playlists, offlineLists, offlineSongs, isOffline]);
+  const { playSong, queueNext } = useAudioPlayer();
   const [editingPlaylist, setEditingPlaylist] =
     useState<SubsonicPlaylist | null>(null);
   const [draftPlaylistName, setDraftPlaylistName] = useState('');
 
-  const playPlaylist = useCallback(async (playlist: SubsonicPlaylist) => {
+  const getPlaylistSongs = useCallback(async (playlist: SubsonicPlaylist) => {
+    if (isOffline) {
+      const songs = getOfflineListSongs(playlist.id, offlineLists, offlineSongs);
+      if (!songs.length) throw new Error('No downloaded tracks available in this playlist');
+      return songs;
+    }
     const result = await subsonicService.getPlaylist(playlist.id);
     if (!result.success || !result.data) {
       throw new Error(result.error || 'Failed to load playlist tracks');
@@ -44,8 +63,17 @@ function PlaylistsScreen() {
       throw new Error('No tracks available in this playlist');
     }
 
-    playSong(songs, 0);
-  }, [playSong]);
+    return songs;
+  }, [isOffline, offlineLists, offlineSongs]);
+
+  const playPlaylist = useCallback(async (playlist: SubsonicPlaylist) => {
+    playSong(await getPlaylistSongs(playlist), 0);
+  }, [getPlaylistSongs, playSong]);
+
+  const queuePlaylistNext = useCallback(async (playlist: SubsonicPlaylist) => {
+    const songs = await getPlaylistSongs(playlist);
+    [...songs].reverse().forEach(song => queueNext(song));
+  }, [getPlaylistSongs, queueNext]);
 
   const openPlaylistMenu = useCallback((playlist: SubsonicPlaylist) => {
     openFlyout({
@@ -67,6 +95,20 @@ function PlaylistsScreen() {
             } catch (error) {
               Alert.alert(
                 'Unable to play playlist',
+                error instanceof Error ? error.message : 'Please try again.',
+              );
+            }
+          },
+        },
+        {
+          id: `queue-${playlist.id}`,
+          label: 'Queue playlist next',
+          onPress: async () => {
+            try {
+              await queuePlaylistNext(playlist);
+            } catch (error) {
+              Alert.alert(
+                'Unable to queue playlist',
                 error instanceof Error ? error.message : 'Please try again.',
               );
             }
@@ -118,7 +160,7 @@ function PlaylistsScreen() {
         },
       ],
     });
-  }, [deletePlaylist, navigation, openFlyout, openSaveToSlotMenu, playPlaylist]);
+  }, [deletePlaylist, navigation, openFlyout, openSaveToSlotMenu, playPlaylist, queuePlaylistNext]);
 
   const closeRenameModal = () => {
     setEditingPlaylist(null);
@@ -237,9 +279,12 @@ function PlaylistsScreen() {
   );
 
   const renderItem = useCallback(({item}: { item: SubsonicPlaylist, index: number }) => {
-          const coverUri = item.coverArt
-            ? subsonicService.getCoverArtUrl(item.coverArt)
-            : null;
+          const offlineList = offlineLists[item.id];
+          const coverUri = offlineList?.artworkPath
+            ? toLocalImageUri(offlineList.artworkPath)
+            : (item.coverArt
+                ? subsonicService.getCoverArtUrl(item.coverArt)
+                : (subsonicService.getCoverArtUrl(item.id) || null));
           return (
             <Pressable
               onPress={() =>
@@ -270,7 +315,7 @@ function PlaylistsScreen() {
               <FlyoutTrigger onPress={() => openPlaylistMenu(item)} />
             </Pressable>
           );
-        }, [navigation, openPlaylistMenu, styles.albumTitle, styles.coverFallback, styles.coverImage, styles.coverWrap, styles.row, styles.subtitle, styles.textWrap]);
+        }, [offlineLists, navigation, openPlaylistMenu, styles.albumTitle, styles.coverFallback, styles.coverImage, styles.coverWrap, styles.row, styles.subtitle, styles.textWrap]);
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
@@ -293,7 +338,7 @@ function PlaylistsScreen() {
         placeholder="Playlist name"
       />
       <FlatList
-        data={playlists}
+        data={libraryPlaylists}
         keyExtractor={item => item.id}
         contentContainerStyle={styles.listContent}
         refreshing={loading}
@@ -301,7 +346,7 @@ function PlaylistsScreen() {
         renderItem={renderItem}
         ListEmptyComponent={
           <Text style={styles.helperText}>
-            {loading ? 'Loading playlists...' : 'No playlists yet.'}
+            {loading ? 'Loading playlists...' : isOffline ? 'No downloaded playlists yet.' : 'No playlists yet.'}
           </Text>
         }
       />

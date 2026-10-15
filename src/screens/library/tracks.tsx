@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, FlatList, Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import Text from '../../components/text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -28,6 +28,11 @@ import {
 } from 'lucide-react-native';
 import { formatCount } from '../../utils/format';
 import Blank from '../../components/icons/blank';
+import { DownloadButton } from '../../components/download-button';
+import { useOfflineDownloadStore } from '../../stores/offline-downloads-store';
+import { downloadManager } from '../../services/download-manager';
+import { toLocalImageUri } from '../../utils/offline-paths';
+import TouchableScale from '../../components/touchable-scale';
 
 function TracksScreen() {
   const insets = useSafeAreaInsets();
@@ -39,6 +44,7 @@ function TracksScreen() {
     useLibrary();
   const { playlists, addSongToPlaylist, createPlaylist } = usePlaylists();
   const navigation = useNavigation();
+  const downloadedSongs = useOfflineDownloadStore(state => state.songs);
   const { playSong, currentSongId, queueNext, shufflePlay } = useAudioPlayer();
 
   const [searchActive, setSearchActive] = useState(false);
@@ -48,12 +54,29 @@ function TracksScreen() {
   >('default');
   const [sortDesc, setSortDesc] = useState(false);
 
+  useEffect(() => {
+    if (starred?.song?.length && useOfflineDownloadStore.getState().isListDownloaded('liked-songs')) {
+      downloadManager.syncList('liked-songs', starred.song);
+    }
+  }, [starred?.song]);
+
   const tracks = useMemo(() => {
-    if (!starred || !starred.song) {
+    let rawSongs = starred?.song;
+    if (!rawSongs || rawSongs.length === 0) {
+      const offlineList = useOfflineDownloadStore.getState().getList('liked-songs');
+      if (offlineList && offlineList.songIds.length > 0) {
+        const storeSongs = useOfflineDownloadStore.getState().songs;
+        rawSongs = offlineList.songIds
+          .map(id => storeSongs[id]?.originalSong)
+          .filter((s): s is SubsonicSong => !!s);
+      }
+    }
+
+    if (!rawSongs || rawSongs.length === 0) {
       return [];
     }
 
-    let result = starred.song;
+    let result = rawSongs;
 
     const query = searchQuery.trim().toLowerCase();
     if (query) {
@@ -390,10 +413,15 @@ function TracksScreen() {
   const openSongMenu = useCallback((song: SubsonicSong, index: number) => {
     const songIsStarred = isStarred(song.id, 'song');
 
+    const downloadedSong = downloadedSongs[song.id];
+    const menuCover = (downloadedSong?.status === 'completed' && downloadedSong.artworkPath)
+      ? toLocalImageUri(downloadedSong.artworkPath)
+      : (subsonicService.getCoverArtUrl(song.coverArt || song.id) || undefined);
+
     openFlyout({
       title: song.title,
       subtitle: `${song.artist} • ${song.album}`,
-      coverUrl: subsonicService.getCoverArtUrl(song.coverArt) || undefined,
+      coverUrl: menuCover || undefined,
       actions: [
         {
           id: `play-${song.id}`,
@@ -493,9 +521,12 @@ function TracksScreen() {
 
   const renderItem = useCallback(({item, index}: any) => {
           const isActive = currentSongId === item.id;
-          const coverUri = item.coverArt
-            ? subsonicService.getCoverArtUrl(item.coverArt)
-            : null;
+          const downloadedSong = downloadedSongs[item.id];
+          const coverUri = (downloadedSong?.status === 'completed' && downloadedSong.artworkPath)
+            ? toLocalImageUri(downloadedSong.artworkPath)
+            : (item.coverArt
+                ? subsonicService.getCoverArtUrl(item.coverArt)
+                : (subsonicService.getCoverArtUrl(item.id) || null));
           return (
             <Pressable
               onLongPress={() => openSongMenu(item, index)}
@@ -592,20 +623,27 @@ function TracksScreen() {
         ListHeaderComponent={
           <View style={styles.hero}>
             <View style={styles.actionsRow}>
-              <Pressable
+              <TouchableScale
                 onPress={() => playSong(tracks, 0)}
                 style={[styles.actionButton, styles.playButton]}
               >
                 <Play size={16} color={'#FFFFFF'} fill={'#FFFFFF'} />
                 <Text style={styles.playButtonText}>Play</Text>
-              </Pressable>
-              <Pressable
+              </TouchableScale>
+              <TouchableScale
                 onPress={playShuffled}
                 style={[styles.actionButton, styles.shuffleButton]}
               >
                 <Shuffle size={16} color={colors.text} />
                 <Text style={styles.shuffleButtonText}>Shuffle</Text>
-              </Pressable>
+              </TouchableScale>
+              <DownloadButton
+                listId="liked-songs"
+                listType="liked-songs"
+                listName="Liked Songs"
+                songs={starred?.song ?? []}
+                style={{ paddingHorizontal: 16 }}
+              />
             </View>
           </View>
         }

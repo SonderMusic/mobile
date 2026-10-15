@@ -1,14 +1,15 @@
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import NetInfo, { useNetInfo } from '@react-native-community/netinfo';
 import Text from '../components/text';
 import { SubsonicAlbum } from '../types/subsonic';
 import subsonicService from '../utils/subsonic';
 import { useNavigation } from '@react-navigation/native';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useSubsonic } from '../contexts/subsonic-context';
 import { AlbumCarousel } from '../components/album-carousel';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppSetup } from '../contexts/app-setup-context';
-import { Cog, Car } from 'lucide-react-native';
+import { Cog, Car, WifiOff } from 'lucide-react-native';
 import CommonStackNavigator from '../components/common-stack-navigator';
 import { useAppTheme } from '../contexts/theme-context';
 import { useHistory } from '../contexts/history-context';
@@ -32,6 +33,24 @@ function HomeScreenInternal() {
   const { getRecentStations } = useHistory();
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const { isConnected, isInternetReachable } = useNetInfo();
+  const offline = isConnected === false || isInternetReachable === false;
+  const [retrying, setRetrying] = useState(false);
+  const retryInFlight = useRef(false);
+
+  const retryConnection = useCallback(async () => {
+    if (retryInFlight.current) return;
+    retryInFlight.current = true;
+    setRetrying(true);
+    try {
+      await NetInfo.refresh();
+    } catch {
+      // Keep the subscribed connectivity state and allow another attempt.
+    } finally {
+      retryInFlight.current = false;
+      setRetrying(false);
+    }
+  }, []);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -46,6 +65,39 @@ function HomeScreenInternal() {
           flex: 1,
           backgroundColor: colors.background,
           paddingTop: insets.top
+        },
+        offlineContainer: {
+          flex: 1,
+          alignItems: 'center',
+          justifyContent: 'center',
+          paddingHorizontal: 24,
+          paddingBottom: insets.bottom + 80,
+          gap: 16,
+        },
+        offlineTitle: {
+          color: colors.text,
+          fontSize: 24,
+          fontWeight: '600',
+          textAlign: 'center',
+        },
+        offlineMessage: {
+          color: colors.textMuted,
+          textAlign: 'center',
+        },
+        retryButton: {
+          minHeight: 48,
+          paddingHorizontal: 24,
+          paddingVertical: 12,
+          borderRadius: 24,
+          backgroundColor: colors.text,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+        },
+        retryText: {
+          color: colors.background,
+          fontSize: 16,
+          fontWeight: '600',
         },
         greeting: {
           color:
@@ -338,6 +390,31 @@ function HomeScreenInternal() {
     },
     [selectedCountry],
   );
+
+  if (offline) {
+    return (
+      <View style={styles.root}>
+        <View style={styles.offlineContainer}>
+          <WifiOff size={48} color={colors.textMuted} />
+          <Text style={styles.offlineTitle}>You are offline</Text>
+          <Text style={styles.offlineMessage}>
+            Check your connection and try again.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Retry"
+            accessibilityState={{ disabled: retrying, busy: retrying }}
+            disabled={retrying}
+            onPress={retryConnection}
+            style={[styles.retryButton, { opacity: retrying ? 0.6 : 1 }]}
+          >
+            {retrying && <ActivityIndicator size="small" color={colors.background} />}
+            <Text style={styles.retryText}>{retrying ? 'Retrying…' : 'Retry'}</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.root}>

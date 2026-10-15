@@ -3,5 +3,13 @@ import LibraryScreen from './library';
 import SearchScreen from './search';
 import NowPlayingScreen from './now_playing';
 import CarHomeScreen from './car-home';
+import ChangelogScreen from './changelog';
 
-export { HomeScreen, LibraryScreen, SearchScreen, NowPlayingScreen, CarHomeScreen };
+export {
+  HomeScreen,
+  LibraryScreen,
+  SearchScreen,
+  NowPlayingScreen,
+  CarHomeScreen,
+  ChangelogScreen,
+};

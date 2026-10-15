@@ -39,14 +39,21 @@ export function getOrCreatePlayer(): Promise<AudioPlayer> {
   const store = getGlobalAudioPlayerStore();
   if (store.player) return Promise.resolve(store.player);
   if (store.promise) return store.promise;
-  store.promise = createAudioPlayer({
+  const options: NonNullable<Parameters<typeof createAudioPlayer>[0]> & {
+    cache: { enabled: boolean };
+  } = {
     volume: DEFAULT_PLAYER_VOLUME,
     repeatMode: DEFAULT_PLAYER_REPEAT,
+    // Downloads are managed by Sway. The package cache rejects external local
+    // files offline and would otherwise duplicate downloads outside our queue.
+    cache: { enabled: false },
     onCastStateChange: (s, d) => castStateSubs.forEach(cb => cb(s, d)),
     onCastDevicesChange: d => castDevicesSubs.forEach(cb => cb(d)),
     onCastSessionStart: d => castSessionStartSubs.forEach(cb => cb(d)),
     onCastSessionEnd: () => castSessionEndSubs.forEach(cb => cb()),
-  },
+  };
+  store.promise = createAudioPlayer(
+    options,
     require('./assets/sway-dark.png'),
   )
     .then(player => {

@@ -6,7 +6,7 @@ import React, {
   useCallback,
   useMemo,
 } from 'react';
-import { STORES, getItem, setItem } from '../utils/storage';
+import { STORES, getItem, setItem, setStoredAppVersion, CURRENT_APP_VERSION } from '../utils/storage';
 import BootSplash from 'react-native-bootsplash';
 
 interface AppSetupContextType {
@@ -63,6 +63,7 @@ export const AppSetupProvider: React.FC<{ children: React.ReactNode }> = ({
     setSetupCompletedState(true);
     try {
       setItem(STORES.SETTINGS, SETUP_COMPLETED_KEY, true);
+      setStoredAppVersion(CURRENT_APP_VERSION);
     } catch (error) {
       console.error('Failed to save setup status:', error);
     }

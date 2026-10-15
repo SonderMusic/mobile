@@ -13,6 +13,7 @@ You can use Sway for radio without configuring a music server, or enable Subsoni
 - **Car view:** A simplified interface with larger playback controls and configurable shortcuts to music and stations. This is an in-app view, not an Android Auto or CarPlay integration.
 - **Appearance and storage:** Customise the app's appearance, inspect local storage usage, and clear cached files.
 - **Android audio options:** Request exclusive access to a USB DAC and enable best-effort sample-rate and bit-depth matching. Availability depends on the device, DAC, and playback path; bit-perfect output is not guaranteed.
+- **Offline playback:** Download music for offline listening. Downloads are stored in the app's private storage and can be removed to free space.
 
 ## Getting started in the app
 

@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
-import { FlatList, Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { FlatList, Image, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import RNFS from 'react-native-fs';
+import { useNetInfo } from '@react-native-community/netinfo';
+import { getOfflineListSongs } from '../utils/offline-library';
 import Text from '../components/text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SubsonicPlaylist, SubsonicSong } from '../types/subsonic';
@@ -8,7 +11,9 @@ import {
   ArrowDownUp,
   ArrowUpDown,
   Check,
+  CheckCircle2,
   ChevronLeft,
+  Download,
   EllipsisVertical,
   Play,
   Search,
@@ -23,6 +28,10 @@ import { useLibrary } from '../contexts/library-context';
 import { usePlaylists } from '../contexts/playlists-context';
 import { Alert } from '../components/custom-alert-api';
 import Blank from '../components/icons/blank';
+import { DownloadButton } from '../components/download-button';
+import { useOfflineDownloadStore } from '../stores/offline-downloads-store';
+import { downloadManager } from '../services/download-manager';
+import { toLocalImageUri } from '../utils/offline-paths';
 
 function formatDuration(duration: number): string {
   const safeDuration = Number.isFinite(duration)
@@ -48,36 +57,77 @@ function PlaylistScreen({
   const { playlists, addSongToPlaylist, deletePlaylist } = usePlaylists();
   const { isStarred, star, unstar } = useLibrary();
 
+  const network = useNetInfo();
+  const isOffline = network.isConnected === false || network.isInternetReachable === false;
+  const offlineLists = useOfflineDownloadStore(state => state.lists);
+  const offlineSongs = useOfflineDownloadStore(state => state.songs);
   const [playlistData, setPlaylistData] = useState<SubsonicPlaylist>(
     route.params.playlist,
   );
-  const [coverUrl, setCoverUrl] = useState<string | null>(
-    route.params.playlist.coverArt
-      ? subsonicService.getCoverArtUrl(route.params.playlist.coverArt)
-      : null,
-  );
+  const offlineList = useOfflineDownloadStore(state => state.lists[playlistData.id]);
+  const accountKey = useOfflineDownloadStore(state => state.currentAccountKey);
+
+  const [coverUrl, setCoverUrl] = useState<string | null>(() => {
+    const initialList = useOfflineDownloadStore.getState().lists[route.params.playlist.id];
+    if (initialList?.artworkPath) {
+      return toLocalImageUri(initialList.artworkPath);
+    }
+    const initialCover = route.params.playlist.coverArt || route.params.playlist.id;
+    return initialCover ? subsonicService.getCoverArtUrl(initialCover) : null;
+  });
 
   useEffect(() => {
-    const nextCover = playlistData.coverArt
-      ? subsonicService.getCoverArtUrl(playlistData.coverArt)
-      : null;
-    setCoverUrl(nextCover);
-  }, [playlistData.coverArt]);
+    let isMounted = true;
+
+    downloadManager.resolveArtworkUri({
+      listId: playlistData.id,
+      coverArtId: playlistData.coverArt,
+    }).then(resolved => {
+      if (isMounted && resolved) {
+        setCoverUrl(resolved);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [playlistData.coverArt, playlistData.id, offlineList?.artworkPath, accountKey]);
 
   useEffect(() => {
     let mounted = true;
+    if (isOffline) return;
 
     const loadPlaylist = async () => {
-      const result = await subsonicService.getPlaylist(
-        route.params.playlist.id,
-      );
-      if (!mounted || !result.success || !result.data) {
-        return;
+      try {
+        const result = await subsonicService.getPlaylist(
+          route.params.playlist.id,
+        );
+        if (mounted && result.success && result.data) {
+          const detailedPlaylist = result.data as SubsonicPlaylist;
+          if (detailedPlaylist?.entry?.length) {
+            setPlaylistData(detailedPlaylist);
+            // Dynamic auto-sync if list is downloaded
+            if (useOfflineDownloadStore.getState().isListDownloaded(route.params.playlist.id)) {
+              downloadManager.syncList(route.params.playlist.id, detailedPlaylist.entry);
+            }
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to load playlist online, checking offline store:', err);
       }
 
-      const detailedPlaylist = result.data as SubsonicPlaylist;
-      if (detailedPlaylist?.entry?.length) {
-        setPlaylistData(detailedPlaylist);
+      // Offline fallback
+      const offlineList = useOfflineDownloadStore.getState().getList(route.params.playlist.id);
+      if (mounted && offlineList && offlineList.songIds.length > 0) {
+        const storeSongs = useOfflineDownloadStore.getState().songs;
+        const offlineSongs = getOfflineListSongs(offlineList.id, { [offlineList.id]: offlineList }, storeSongs);
+        if (offlineSongs.length > 0) {
+          setPlaylistData(prev => ({
+            ...prev,
+            entry: offlineSongs,
+          }));
+        }
       }
     };
 
@@ -85,9 +135,12 @@ function PlaylistScreen({
   return () => {
       mounted = false;
     };
-  }, [route.params.playlist.id]);
+  }, [route.params.playlist.id, isOffline]);
 
-  const songs = useMemo(() => playlistData.entry ?? [], [playlistData.entry]);
+  const songs = useMemo(() => isOffline
+    ? getOfflineListSongs(route.params.playlist.id, offlineLists, offlineSongs)
+    : playlistData.entry ?? [],
+  [isOffline, route.params.playlist.id, offlineLists, offlineSongs, playlistData.entry]);
   const artistNames = playlistData.owner;
 
   const [searchActive, setSearchActive] = useState(false);
@@ -138,12 +191,35 @@ function PlaylistScreen({
   }, [songs, searchQuery, sortMode, sortDesc]);
 
   const openPlaylistMenu = () => {
+    const isDownloadedCurrently = useOfflineDownloadStore.getState().isListDownloaded(playlistData.id);
+
     openFlyout({
       title: playlistData.name,
       subtitle: `Owner: ${playlistData.owner}`,
       actions: [
-        { id: 'play-all', label: 'Play all', onPress: playAll },
-        { id: 'shuffle-play', label: 'Shuffle play', onPress: playShuffled },
+        { id: 'play-all', label: 'Play all', onPress: playAll, icon: Play },
+        { id: 'shuffle-play', label: 'Shuffle play', onPress: playShuffled, icon: Shuffle },
+        {
+          id: `download-${playlistData.id}`,
+          label: isDownloadedCurrently ? 'Remove from downloads' : 'Download playlist',
+          onPress: async () => {
+            if (isDownloadedCurrently) {
+              downloadManager.removeList(playlistData.id);
+            } else {
+              downloadManager.downloadList(
+                {
+                  id: playlistData.id,
+                  type: 'playlist',
+                  name: playlistData.name,
+                  artistOrOwner: playlistData.owner,
+                  coverArtId: playlistData.coverArt,
+                },
+                songs,
+              );
+            }
+          },
+          icon: isDownloadedCurrently ? CheckCircle2 : Download,
+        },
         {
           id: 'delete-playlist',
           label: 'Delete playlist',
@@ -580,6 +656,15 @@ function PlaylistScreen({
             </Text>
 
             <View style={styles.actionsRow}>
+              <DownloadButton
+                listId={playlistData.id}
+                listType="playlist"
+                listName={playlistData.name}
+                artistOrOwner={playlistData.owner}
+                coverArtId={playlistData.coverArt}
+                songs={songs}
+                style={{ paddingHorizontal: 16 }}
+              />
               <Pressable
                 onPress={playAll}
                 style={[styles.actionButton, styles.playButton]}

@@ -24,6 +24,7 @@ import {
 import NowPlaying from './carhome/now-playing';
 import subsonicService from '../utils/subsonic';
 import { useAudioPlayer } from '../contexts/audio-player-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const Tab = createBottomTabNavigator();
 
@@ -143,6 +144,8 @@ function CarHomeScreen() {
     };
   }, []);
 
+  const insets = useSafeAreaInsets();
+
   const styles = useMemo(
     () =>
       StyleSheet.create({
@@ -154,13 +157,10 @@ function CarHomeScreen() {
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
-          paddingHorizontal: 24,
-          paddingVertical: 16,
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          zIndex: 1001
+          paddingVertical: 8,
+          paddingLeft: insets.left || 20,
+          paddingRight: insets.right || 20,
+          zIndex: 1001,
         },
         backgroundArtwork: {
           position: 'absolute',
@@ -181,12 +181,12 @@ function CarHomeScreen() {
         headerActions: {
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 20,
+          gap: 16,
         },
         backButton: {
           padding: 8,
           borderRadius: 64,
-          backgroundColor: colors.secondLayerThin,
+          backgroundColor: "#000",
           borderColor: colors.faint,
           borderWidth: 1,
         },
@@ -218,7 +218,7 @@ function CarHomeScreen() {
           flexDirection: 'row',
         },
       }),
-    [colors],
+    [colors, insets.left, insets.right],
   );
 
   const batteryIcon = () => {
@@ -240,7 +240,7 @@ function CarHomeScreen() {
             navigation.goBack();
           }}
         >
-          <ChevronLeft size={28} color={colors.text} />
+          <ChevronLeft size={28} color={"#FFF"} />
         </Pressable>
         <View style={styles.headerActions}>
           <View style={styles.statusItem}>
@@ -275,20 +275,7 @@ function CarHomeScreen() {
       ) : null}
       <View pointerEvents="none" style={styles.backgroundOverlay} />
 
-      <View style={styles.body}>
-        <Tab.Navigator
-          tabBar={props => <CarNavRail {...props} />}
-          screenOptions={{
-            headerShown: false,
-            tabBarPosition: 'left',
-            sceneStyle: {
-              backgroundColor: "transparent"
-            }
-          }}
-        >
-          <Tab.Screen name="Now Playing" component={NowPlaying} />
-        </Tab.Navigator>
-      </View>
+      <NowPlaying/>
     </View>
   );
 }

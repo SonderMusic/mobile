@@ -235,6 +235,7 @@ export interface ISubsonicService {
   onCredentialsChanged(callback: (status: { configured: boolean; username?: string }) => void): () => void
   hasCredentials(): boolean
   getCredentialsStatus(): Promise<{ configured: boolean; username?: string }>
+  getAccountKey?(): string | null
   ping(): Promise<SubsonicCommandResult>
 
   // Song metadata and streaming
@@ -294,6 +295,7 @@ export interface SubsonicAPI {
   ): Promise<SubsonicCommandResult>
   clearCredentials(): Promise<SubsonicCommandResult>
   getCredentialsStatus(): Promise<{ configured: boolean; username?: string }>
+  getAccountKey?(): string | null
   ping(): Promise<SubsonicCommandResult>
 
   // Song metadata and streaming

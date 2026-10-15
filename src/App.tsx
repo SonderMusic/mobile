@@ -33,7 +33,9 @@ import {
   NowPlayingScreen,
   SearchScreen,
   CarHomeScreen,
+  ChangelogScreen,
 } from './screens';
+import { checkAppVersionUpdate } from './utils/storage';
 import {
   NavigationContainer,
   RouteProp,
@@ -367,7 +369,12 @@ function BlankScreen({
     if (setupCompleted === false) {
       navigation.replace('Setup', { screen: 'Welcome' });
     } else if (setupCompleted === true) {
-      navigation.replace('Main', { screen: 'Home' });
+      const { isUpdated } = checkAppVersionUpdate();
+      if (isUpdated) {
+        navigation.replace('Changelog');
+      } else {
+        navigation.replace('Main', { screen: 'Home' });
+      }
     }
   }, [setupCompleted, navigation]);
 
@@ -406,6 +413,14 @@ function AppContent() {
       />
       <Stack.Screen name="Setup" component={SetupScreen} />
       <Stack.Screen name="CarHome" component={CarHomeScreen} />
+      <Stack.Screen
+        name="Changelog"
+        component={ChangelogScreen}
+        options={{
+          animation: 'slide_from_bottom',
+          headerShown: false,
+        }}
+      />
     </Stack.Navigator>
   );
 }

@@ -42,6 +42,7 @@ jest.mock('lucide-react-native', () => ({
   HardDrive: 'HardDrive',
   Info: 'Info',
   ExternalLink: 'ExternalLink',
+  Sparkles: 'Sparkles',
 }));
 jest.mock('../src/components/text', () => ({
   __esModule: true,
@@ -175,6 +176,16 @@ it('shows the package version as the third About item', async () => {
     .find(node => node.props.accessibilityLabel === `Version ${version}`)!;
   expect(row.props.accessible).toBe(true);
   expect(row.props.onPress).toBeUndefined();
+});
+
+it('opens Changelog from settings', async () => {
+  provideSubsonic(false, false);
+  await mount(<SettingsNavigator />);
+  const changelogText = renderer.root
+    .findAllByType('AppText' as React.ElementType)
+    .find(node => node.props.children === 'Changelog')!;
+  await act(() => changelogText.parent!.props.onPress());
+  expect(mockNavigate).toHaveBeenCalledWith('Changelog');
 });
 
 it('opens About from settings', async () => {

@@ -1,3 +1,7 @@
+import { useOfflineDownloadStore } from '../../stores/offline-downloads-store';
+import { toLocalImageUri } from '../../utils/offline-paths';
+import { getOfflineListSongs, mergeOfflineAlbums } from '../../utils/offline-library';
+import { useNetInfo } from '@react-native-community/netinfo';
 import { useMemo, useCallback } from 'react';
 import { Alert, FlatList, Image, Pressable, StyleSheet, View } from 'react-native';
 import Text from '../../components/text';
@@ -22,45 +26,57 @@ function AlbumsScreen() {
   const { playSong, queueNext } = useAudioPlayer();
   const { openSaveToSlotMenu } = useCarHomeSlots();
   const navigation = useNavigation();
+  const offlineLists = useOfflineDownloadStore(state => state.lists);
 
-  const albums = starred?.album ?? [];
+  const offlineSongs = useOfflineDownloadStore(state => state.songs);
+  const { isConnected, isInternetReachable } = useNetInfo();
+  const isOffline = isConnected === false || isInternetReachable === false;
+  const albums = useMemo(() => {
+    const merged = mergeOfflineAlbums(starred?.album ?? [], offlineLists, offlineSongs);
+    return isOffline
+      ? merged.filter(album => getOfflineListSongs(album.id, offlineLists, offlineSongs).length > 0)
+      : merged;
+  }, [starred, offlineLists, offlineSongs, isOffline]);
+
+  const getAlbumSongs = useCallback(async (album: SubsonicAlbum) => {
+    if (isOffline) {
+      const songs = getOfflineListSongs(album.id, offlineLists, offlineSongs);
+      if (!songs.length) throw new Error('No downloaded tracks available in this album');
+      return songs;
+    }
+    const result = await subsonicService.getAlbum(album.id);
+    if (!result.success || !result.data) {
+      throw new Error(result.error || 'Failed to load album tracks');
+    }
+
+    const songs = (result.data as { song?: SubsonicSong[] }).song ?? [];
+    if (!songs.length) {
+      throw new Error('No tracks available in this album');
+    }
+
+    return songs;
+  }, [isOffline, offlineLists, offlineSongs]);
 
   const playAlbum = useCallback(async (album: SubsonicAlbum) => {
-    const result = await subsonicService.getAlbum(album.id);
-    if (!result.success || !result.data) {
-      throw new Error(result.error || 'Failed to load album tracks');
-    }
-
-    const songs = (result.data as { song?: SubsonicSong[] }).song ?? [];
-    if (!songs.length) {
-      throw new Error('No tracks available in this album');
-    }
-
-    playSong(songs, 0);
-  }, [playSong]);
+    playSong(await getAlbumSongs(album), 0);
+  }, [getAlbumSongs, playSong]);
 
   const queueAlbumNext = useCallback(async (album: SubsonicAlbum) => {
-    const result = await subsonicService.getAlbum(album.id);
-    if (!result.success || !result.data) {
-      throw new Error(result.error || 'Failed to load album tracks');
-    }
-
-    const songs = (result.data as { song?: SubsonicSong[] }).song ?? [];
-    if (!songs.length) {
-      throw new Error('No tracks available in this album');
-    }
-
-    const orderedSongs = [...songs].reverse();
-    orderedSongs.forEach(song => queueNext(song));
-  }, [queueNext]);
+    const songs = await getAlbumSongs(album);
+    [...songs].reverse().forEach(song => queueNext(song));
+  }, [getAlbumSongs, queueNext]);
 
   const openAlbumMenu = useCallback((album: SubsonicAlbum) => {
     const albumIsStarred = isStarred(album.id, 'album');
+    const offlineList = offlineLists[album.id];
+    const menuCover = offlineList?.artworkPath
+      ? toLocalImageUri(offlineList.artworkPath)
+      : (subsonicService.getCoverArtUrl(album.coverArt || album.id) || undefined);
 
     openFlyout({
       title: album.name,
       subtitle: album.artist,
-      coverUrl: subsonicService.getCoverArtUrl(album.id) || undefined,
+      coverUrl: menuCover || undefined,
       actions: [
         {
           id: `play-${album.id}`,
@@ -143,7 +159,7 @@ function AlbumsScreen() {
         },
       ],
     });
-  }, [isStarred, navigation, openFlyout, openSaveToSlotMenu, playAlbum, queueAlbumNext, star, unstar]);
+  }, [isStarred, navigation, offlineLists, openFlyout, openSaveToSlotMenu, playAlbum, queueAlbumNext, star, unstar]);
 
   const styles = useMemo(
     () =>
@@ -223,9 +239,12 @@ function AlbumsScreen() {
   );
 
   const renderItem = useCallback(({item}: { item: SubsonicAlbum, index: number }) => {
-          const coverUri = item.coverArt
-            ? subsonicService.getCoverArtUrl(item.coverArt)
-            : null;
+          const offlineList = offlineLists[item.id];
+          const coverUri = offlineList?.artworkPath
+            ? toLocalImageUri(offlineList.artworkPath)
+            : (item.coverArt
+                ? subsonicService.getCoverArtUrl(item.coverArt)
+                : (subsonicService.getCoverArtUrl(item.id) || null));
           return (
             <Pressable
               onLongPress={() => openAlbumMenu(item)}
@@ -246,7 +265,7 @@ function AlbumsScreen() {
                   {item.name}
                 </Text>
                 <Text numberOfLines={1} style={styles.subtitle}>
-                  {item.artists.map(artist => artist.name).join(', ')}
+                  {item.artists.map(artist => artist.name).join(', ') || item.artist}
                 </Text>
                 <Text numberOfLines={1} style={styles.subtitle}>
                   {item.year}
@@ -255,7 +274,7 @@ function AlbumsScreen() {
               <FlyoutTrigger onPress={() => openAlbumMenu(item)} />
             </Pressable>
           );
-        }, [openAlbumMenu, navigation, styles.row, styles.coverWrap, styles.coverImage, styles.coverFallback, styles.textWrap, styles.albumTitle, styles.subtitle]);
+        }, [offlineLists, openAlbumMenu, navigation, styles.row, styles.coverWrap, styles.coverImage, styles.coverFallback, styles.textWrap, styles.albumTitle, styles.subtitle]);
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Albums</Text>
@@ -271,7 +290,7 @@ function AlbumsScreen() {
         renderItem={renderItem}
         ListEmptyComponent={
           <Text style={styles.helperText}>
-            {loading ? 'Loading starred albums...' : 'No starred albums yet.'}
+            {loading ? 'Loading albums...' : isOffline ? 'No downloaded albums yet.' : 'No starred or downloaded albums yet.'}
           </Text>
         }
       />

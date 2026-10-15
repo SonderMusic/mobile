@@ -3,15 +3,21 @@ import {
   Alert,
   FlatList,
   Image,
+  Platform,
   Pressable,
   StyleSheet,
   View,
 } from 'react-native';
+import RNFS from 'react-native-fs';
+import { useNetInfo } from '@react-native-community/netinfo';
+import { getOfflineListSongs } from '../utils/offline-library';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SubsonicAlbum, SubsonicSong } from '../types/subsonic';
 import { useNavigation } from '@react-navigation/native';
 import {
+  CheckCircle2,
   ChevronLeft,
+  Download,
   EllipsisVertical,
   Heart,
   HeartMinus,
@@ -32,6 +38,10 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useCarHomeSlots } from '../contexts/carhome-slots-context';
 import Text from '../components/text';
 import TouchableScale from '../components/touchable-scale';
+import { DownloadButton } from '../components/download-button';
+import { useOfflineDownloadStore } from '../stores/offline-downloads-store';
+import { downloadManager } from '../services/download-manager';
+import { toLocalImageUri } from '../utils/offline-paths';
 
 function formatDuration(duration: number): string {
   const safeDuration = Number.isFinite(duration)
@@ -272,19 +282,43 @@ function AlbumScreen({
     [colors.background, colors.card, colors.faint, colors.primary, colors.secondLayerThin, colors.text, colors.textMuted, insets.bottom, insets.top, shadows.glass, shadows.main],
   );
 
-  const [albumData, setAlbumData] = useState<SubsonicAlbum>(route.params.album);
-  const [coverUrl, setCoverUrl] = useState<string | null>(
-    route.params.album.coverArt
-      ? subsonicService.getCoverArtUrl(route.params.album.coverArt)
-      : null,
-  );
+  const network = useNetInfo();
+  const isOffline = network.isConnected === false || network.isInternetReachable === false;
+  const offlineLists = useOfflineDownloadStore(state => state.lists);
+  const offlineSongs = useOfflineDownloadStore(state => state.songs);
+  const [loadedAlbum, setAlbumData] = useState<SubsonicAlbum>(route.params.album);
+  const albumData = useMemo(() => isOffline
+    ? { ...loadedAlbum, song: getOfflineListSongs(route.params.album.id, offlineLists, offlineSongs) }
+    : loadedAlbum,
+  [isOffline, loadedAlbum, route.params.album.id, offlineLists, offlineSongs]);
+  const offlineList = useOfflineDownloadStore(state => state.lists[albumData.id]);
+  const accountKey = useOfflineDownloadStore(state => state.currentAccountKey);
+
+  const [coverUrl, setCoverUrl] = useState<string | null>(() => {
+    const initialList = useOfflineDownloadStore.getState().lists[route.params.album.id];
+    if (initialList?.artworkPath) {
+      return toLocalImageUri(initialList.artworkPath);
+    }
+    const initialCover = route.params.album.coverArt || route.params.album.id;
+    return initialCover ? subsonicService.getCoverArtUrl(initialCover) : null;
+  });
 
   useEffect(() => {
-    const nextCover = albumData.coverArt
-      ? subsonicService.getCoverArtUrl(albumData.coverArt)
-      : null;
-    setCoverUrl(nextCover);
-  }, [albumData.coverArt]);
+    let isMounted = true;
+
+    downloadManager.resolveArtworkUri({
+      listId: albumData.id,
+      coverArtId: albumData.coverArt,
+    }).then(resolved => {
+      if (isMounted && resolved) {
+        setCoverUrl(resolved);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [albumData.coverArt, albumData.id, offlineList?.artworkPath, accountKey]);
 
   const openAddToPlaylistMenu = useCallback(
     (song: SubsonicSong) => {
@@ -441,16 +475,33 @@ function AlbumScreen({
 
   useEffect(() => {
     let mounted = true;
+    if (isOffline) return;
 
     const loadAlbum = async () => {
-      const result = await subsonicService.getAlbum(route.params.album.id);
-      if (!mounted || !result.success || !result.data) {
-        return;
+      try {
+        const result = await subsonicService.getAlbum(route.params.album.id);
+        if (mounted && result.success && result.data) {
+          const detailedAlbum = result.data as SubsonicAlbum;
+          if (detailedAlbum?.song?.length) {
+            setAlbumData(detailedAlbum);
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to fetch album online, attempting offline fallback:', err);
       }
 
-      const detailedAlbum = result.data as SubsonicAlbum;
-      if (detailedAlbum?.song?.length) {
-        setAlbumData(detailedAlbum);
+      // Offline fallback
+      const offlineList = useOfflineDownloadStore.getState().getList(route.params.album.id);
+      if (mounted && offlineList && offlineList.songIds.length > 0) {
+        const storeSongs = useOfflineDownloadStore.getState().songs;
+        const offlineSongs = getOfflineListSongs(offlineList.id, { [offlineList.id]: offlineList }, storeSongs);
+        if (offlineSongs.length > 0) {
+          setAlbumData(prev => ({
+            ...prev,
+            song: offlineSongs,
+          }));
+        }
       }
     };
 
@@ -459,7 +510,7 @@ function AlbumScreen({
     return () => {
       mounted = false;
     };
-  }, [route.params.album.id]);
+  }, [route.params.album.id, isOffline]);
 
   const artistNames =
     albumData.artists?.map(artist => artist.name).join(', ') ||
@@ -476,14 +527,17 @@ function AlbumScreen({
     orderedSongs.forEach(song => queueNext(song));
   }, [albumData.song, queueNext]);
 
+  const isDownloaded = useOfflineDownloadStore.getState().isListDownloaded(albumData.id);
+
   const openAlbumMenu = useCallback(() => {
     const albumIsStarred = isStarred(albumData.id, 'album');
-    const songs = albumData.song ?? []
+    const songs = albumData.song ?? [];
+    const isDownloadedCurrently = useOfflineDownloadStore.getState().isListDownloaded(albumData.id);
 
     openFlyout({
       title: albumData.name,
       subtitle: albumData.artist,
-      coverUrl: subsonicService.getCoverArtUrl(albumData.id) || undefined,
+      coverUrl: coverUrl || subsonicService.getCoverArtUrl(albumData.coverArt || albumData.id) || undefined,
       actions: [
         {
           id: `play-${albumData.id}`,
@@ -570,6 +624,27 @@ function AlbumScreen({
             openSaveToSlotMenu({ type: 'album', album: albumData }),
           icon: List,
         },
+        {
+          id: `download-${albumData.id}`,
+          label: isDownloadedCurrently ? 'Remove from downloads' : 'Download album',
+          onPress: async () => {
+            if (isDownloadedCurrently) {
+              downloadManager.removeList(albumData.id);
+            } else {
+              downloadManager.downloadList(
+                {
+                  id: albumData.id,
+                  type: 'album',
+                  name: albumData.name,
+                  artistOrOwner: artistNames,
+                  coverArtId: albumData.coverArt,
+                },
+                songs,
+              );
+            }
+          },
+          icon: isDownloadedCurrently ? CheckCircle2 : Download,
+        },
       ],
     });
   }, [albumData, playSong, isStarred, navigation, openFlyout, openSaveToSlotMenu, queueAlbumNext, star, unstar]);
@@ -652,6 +727,15 @@ function AlbumScreen({
                 </Text>
               </View>
               <View style={styles.actionsRow}>
+                <DownloadButton
+                  listId={albumData.id}
+                  listType="album"
+                  listName={albumData.name}
+                  artistOrOwner={artistNames}
+                  coverArtId={albumData.coverArt}
+                  songs={songs}
+                  style={{ marginRight: 8, backgroundColor: "transparent", borderWidth: 0, padding: 0 }}
+                />
                 <TouchableScale
                   onPress={() => {
                     if (isStarred(albumData.id, 'album')) {

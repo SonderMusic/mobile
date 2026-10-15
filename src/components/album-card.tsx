@@ -1,3 +1,6 @@
+import { useOfflineDownloadStore } from '../stores/offline-downloads-store';
+import { downloadManager } from '../services/download-manager';
+import { toLocalImageUri } from '../utils/offline-paths';
 import { useNavigation } from '@react-navigation/native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
@@ -34,6 +37,8 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
   const navigation = useNavigation();
   const { openFlyout } = useFlyout();
   const { openSaveToSlotMenu } = useCarHomeSlots();
+  const offlineList = useOfflineDownloadStore(state => state.lists[album.id]);
+  const accountKey = useOfflineDownloadStore(state => state.currentAccountKey);
 
   const styles = useMemo(
     () =>
@@ -75,11 +80,22 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
   );
 
   useEffect(() => {
-    const url = album.coverArt
-      ? subsonicService.getCoverArtUrl(album.coverArt, width)
-      : null;
-    setCoverUrl(url);
-  }, [album.coverArt, width]);
+    let isMounted = true;
+
+    downloadManager.resolveArtworkUri({
+      listId: album.id,
+      coverArtId: album.coverArt,
+      size: width,
+    }).then(resolved => {
+      if (isMounted) {
+        setCoverUrl(resolved);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [album.coverArt, album.id, offlineList?.artworkPath, accountKey, width]);
 
   const queueAlbumNext = useCallback(async () => {
     const result = await subsonicService.getAlbum(album.id);
@@ -116,7 +132,7 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
     openFlyout({
       title: album.name,
       subtitle: album.artist,
-      coverUrl: subsonicService.getCoverArtUrl(album.id) || undefined,
+      coverUrl: coverUrl || subsonicService.getCoverArtUrl(album.coverArt || album.id) || undefined,
       actions: [
         {
           id: `play-${album.id}`,

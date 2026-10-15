@@ -1,9 +1,11 @@
 /* eslint-disable @typescript-eslint/no-shadow */
 /* eslint-disable no-catch-shadow */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Text from '../components/text';
 import {
+  ArrowDownCircle,
+  CheckCircle2,
   Cog,
   Disc3,
   Heart,
@@ -18,6 +20,7 @@ import {
   Sparkles,
   Upload,
   User2,
+  WifiOff,
 } from 'lucide-react-native';
 import { useSubsonic } from '../contexts/subsonic-context';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -33,6 +36,7 @@ import CurationsScreen from './library/curations';
 import CreatePlaylistScreen from './library/create-playlist';
 import CreateCurationScreen from './library/create-curation';
 import UploadSongsScreen from './library/upload-songs';
+import DownloadsScreen from './library/downloads';
 import { useLibrary } from '../contexts/library-context';
 import { usePlaylists } from '../contexts/playlists-context';
 import subsonicService from '../utils/subsonic';
@@ -52,13 +56,18 @@ import TailwindGradientView from '../components/tailwind-gradient-view';
 import { Alert } from '../components/custom-alert-api';
 import { useAudioPlayer } from '../contexts/audio-player-context';
 import { useCarHomeSlots } from '../contexts/carhome-slots-context';
+import { useOfflineDownloadStore } from '../stores/offline-downloads-store';
+import { toLocalImageUri } from '../utils/offline-paths';
+import { getOfflineListSongs, mergeOfflineAlbums, mergeOfflinePlaylists } from '../utils/offline-library';
+import { useNetInfo } from '@react-native-community/netinfo';
 
 const LIBRARY_RECENTS_KEY = 'library-recents-ids';
 
-type LibraryFilter = 'all' | 'artists' | 'playlists' | 'albums' | 'curations';
+type LibraryFilter = 'all' | 'downloaded' | 'artists' | 'playlists' | 'albums' | 'curations';
 
 const LIBRARY_FILTERS: { key: LibraryFilter; label: string }[] = [
   { key: 'all', label: 'All' },
+  { key: 'downloaded', label: 'Downloaded' },
   { key: 'artists', label: 'Artists' },
   { key: 'playlists', label: 'Playlists' },
   { key: 'albums', label: 'Albums' },
@@ -77,7 +86,10 @@ function LibraryScreenInternal() {
   const {
     theme: { colors },
   } = useAppTheme();
-  const { subsonicEnabled } = useSubsonic();
+  const { subsonicEnabled, loggedIn } = useSubsonic();
+  const subsonicAvailable = subsonicEnabled && loggedIn;
+  const { isConnected, isInternetReachable } = useNetInfo();
+  const isOffline = isConnected === false || isInternetReachable === false;
   const { starred, loading, error, refreshStarred, isStarred, unstar, star } = useLibrary();
   const {
     playlists,
@@ -94,9 +106,24 @@ function LibraryScreenInternal() {
   const { openSaveToSlotMenu } = useCarHomeSlots();
 
   const [recentIds, setRecentIds] = useState<string[]>([]);
+  const offlineLists = useOfflineDownloadStore(state => state.lists);
+  const offlineSongs = useOfflineDownloadStore(state => state.songs);
+  const hasOfflineLists = Object.keys(offlineLists).length > 0;
+  const showFilters = !isOffline && (subsonicAvailable || hasOfflineLists);
+  const isDownloaded = useCallback((id: string) => offlineLists[id]?.status === 'completed', [offlineLists]);
   const [filter, setFilter] = useState<LibraryFilter>('all');
+  const hasActiveDownloads = useMemo(() => {
+    return Object.values(offlineLists).some(
+      l => l.status === 'downloading' || l.status === 'pending',
+    );
+  }, [offlineLists]);
 
-  const queueAlbumNext = useCallback(async (albumId: string) => {
+  const getAlbumSongs = useCallback(async (albumId: string) => {
+    if (isOffline) {
+      const songs = getOfflineListSongs(albumId, offlineLists, offlineSongs);
+      if (!songs.length) throw new Error('No downloaded tracks available in this album');
+      return songs;
+    }
     const result = await subsonicService.getAlbum(albumId);
     if (!result.success || !result.data) {
       throw new Error(result.error || 'Failed to load album tracks');
@@ -107,31 +134,30 @@ function LibraryScreenInternal() {
       throw new Error('No tracks available in this album');
     }
 
-    const orderedSongs = [...songs].reverse();
-    orderedSongs.forEach(song => queueNext(song));
-  }, [queueNext]);
+    return songs;
+  }, [isOffline, offlineLists, offlineSongs]);
+
+  const queueAlbumNext = useCallback(async (albumId: string) => {
+    const songs = await getAlbumSongs(albumId);
+    [...songs].reverse().forEach(song => queueNext(song));
+  }, [getAlbumSongs, queueNext]);
 
   const handlePlayAlbum = useCallback(async (albumId: string) => {
-    try {
-      const albumDetails = await subsonicService.getAlbum(albumId);
-      const songs =
-        (albumDetails.data as { song?: SubsonicSong[] } | undefined)?.song ??
-        [];
-      if (songs?.length) {
-        playSong(songs, 0);
-      }
-    } catch (error) {
-      console.warn('Failed to play album from card', error);
-    }
-  }, [playSong]);
+    playSong(await getAlbumSongs(albumId), 0);
+  }, [getAlbumSongs, playSong]);
 
   const openAlbumMenu = useCallback((album: SubsonicAlbum) => {
     const albumIsStarred = isStarred(album.id, 'album');
 
+    const offlineList = offlineLists[album.id];
+    const menuCover = offlineList?.artworkPath
+      ? toLocalImageUri(offlineList.artworkPath)
+      : (subsonicService.getCoverArtUrl(album.coverArt || album.id) || undefined);
+
     openFlyout({
       title: album.name,
       subtitle: album.artist,
-      coverUrl: subsonicService.getCoverArtUrl(album.id) || undefined,
+      coverUrl: menuCover || undefined,
       actions: [
         {
           id: `play-${album.id}`,
@@ -219,7 +245,55 @@ function LibraryScreenInternal() {
         },
       ],
     });
-  }, [handlePlayAlbum, isStarred, navigation, openFlyout, openSaveToSlotMenu, queueAlbumNext, star, unstar]);
+  }, [handlePlayAlbum, isStarred, navigation, offlineLists, openFlyout, openSaveToSlotMenu, queueAlbumNext, star, unstar]);
+
+  const openPlaylistMenu = useCallback((playlist: SubsonicPlaylist) => {
+    const getSongs = async () => {
+      if (isOffline) {
+        const songs = getOfflineListSongs(playlist.id, offlineLists, offlineSongs);
+        if (!songs.length) throw new Error('No downloaded tracks available in this playlist');
+        return songs;
+      }
+      const result = await subsonicService.getPlaylist(playlist.id);
+      if (!result.success || !result.data) {
+        throw new Error(result.error || 'Failed to load playlist tracks');
+      }
+      const songs = (result.data as { entry?: SubsonicSong[] }).entry ?? [];
+      if (!songs.length) throw new Error('No tracks available in this playlist');
+      return songs;
+    };
+    openFlyout({
+      title: playlist.name,
+      subtitle: `${playlist.songCount} tracks`,
+      actions: [
+        {
+          id: `play-${playlist.id}`,
+          label: 'Play playlist',
+          icon: Play,
+          onPress: async () => {
+            try {
+              playSong(await getSongs(), 0);
+            } catch (error) {
+              Alert.alert('Unable to play playlist', error instanceof Error ? error.message : 'Please try again.');
+            }
+          },
+        },
+        {
+          id: `queue-${playlist.id}`,
+          label: 'Queue playlist next',
+          icon: ListStart,
+          onPress: async () => {
+            try {
+              const songs = await getSongs();
+              [...songs].reverse().forEach(song => queueNext(song));
+            } catch (error) {
+              Alert.alert('Unable to queue playlist', error instanceof Error ? error.message : 'Please try again.');
+            }
+          },
+        },
+      ],
+    });
+  }, [isOffline, offlineLists, offlineSongs, openFlyout, playSong, queueNext]);
 
   useEffect(() => {
     const storedRecentIds =
@@ -230,20 +304,21 @@ function LibraryScreenInternal() {
   const libraryItems = useMemo<LibraryListItem[]>(() => {
     const tracks = starred?.song ?? [];
     const artists = starred?.artist ?? [];
-    const albums = starred?.album ?? [];
+    const albums = mergeOfflineAlbums(starred?.album ?? [], offlineLists, offlineSongs);
+    const mergedPlaylists = mergeOfflinePlaylists(playlists, offlineLists, offlineSongs);
 
     const unsorted = [
-      subsonicEnabled ? {
+      subsonicAvailable || offlineLists['liked-songs'] ? {
         id: 'liked-tracks',
         type: 'liked-tracks',
-        trackCount: tracks.length,
+        trackCount: isOffline || !tracks.length ? (offlineLists['liked-songs']?.totalCount ?? tracks.length) : tracks.length,
       } : null,
       {
         id: 'liked-stations',
         type: 'liked-stations',
         stationCount: favourites.length,
       },
-      ...playlists.map(playlist => ({
+      ...mergedPlaylists.map(playlist => ({
         id: `playlist-${playlist.id}`,
         type: 'playlist' as const,
         playlist,
@@ -279,13 +354,24 @@ function LibraryScreenInternal() {
       if (bIndex === undefined) return -1;
       return aIndex - bIndex;
     });
-  }, [playlists, starred, subsonicEnabled, favourites, collections, recentIds]);
+  }, [playlists, starred, subsonicAvailable, offlineLists, offlineSongs, isOffline, favourites, collections, recentIds]);
 
   const filteredItems = useMemo<LibraryListItem[]>(() => {
-    if (filter === 'all') return libraryItems;
-
     return libraryItems.filter(item => {
+      if (isOffline) {
+        if (item.type === 'artist' || item.type === 'liked-stations') return false;
+        const listId = item.type === 'liked-tracks' ? 'liked-songs'
+          : item.type === 'album' ? item.album.id
+          : item.type === 'playlist' ? item.playlist.id : null;
+        if (listId && !getOfflineListSongs(listId, offlineLists, offlineSongs).length) return false;
+      }
+      if (!showFilters) return true;
       switch (filter) {
+        case 'downloaded':
+          if (item.type === 'liked-tracks') return isDownloaded('liked-songs');
+          if (item.type === 'album') return isDownloaded(item.album.id);
+          if (item.type === 'playlist') return isDownloaded(item.playlist.id);
+          return false;
         case 'artists':
           return item.type === 'artist';
         case 'playlists':
@@ -298,7 +384,7 @@ function LibraryScreenInternal() {
           return true;
       }
     });
-  }, [libraryItems, filter]);
+  }, [libraryItems, filter, showFilters, isOffline, offlineLists, offlineSongs, isDownloaded]);
 
   const styles = useMemo(
     () =>
@@ -417,6 +503,18 @@ function LibraryScreenInternal() {
         filterPillTextActive: {
           color: colors.secondLayer,
         },
+        offlineStatus: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 8,
+          marginBottom: 12,
+          paddingHorizontal: 24,
+        },
+        offlineText: {
+          color: colors.textMuted,
+          fontSize: 14,
+        },
         errorText: {
           color: colors.notification,
           fontSize: 14,
@@ -450,9 +548,12 @@ function LibraryScreenInternal() {
     }
 
     if (item.type === 'playlist') {
-      const coverUri = item.playlist.coverArt
-        ? subsonicService.getCoverArtUrl(item.playlist.coverArt, 56)
-        : null;
+      const offlineList = offlineLists[item.playlist.id];
+      const coverUri = offlineList?.artworkPath
+        ? toLocalImageUri(offlineList.artworkPath)
+        : (item.playlist.coverArt
+            ? subsonicService.getCoverArtUrl(item.playlist.coverArt, 56)
+            : (subsonicService.getCoverArtUrl(item.playlist.id, 56) || null));
 
       return (
         <View style={styles.artwork}>
@@ -487,9 +588,12 @@ function LibraryScreenInternal() {
       );
     }
 
-    const coverUri = item.album.coverArt
-      ? subsonicService.getCoverArtUrl(item.album.coverArt, 56)
-      : null;
+    const offlineList = offlineLists[item.album.id];
+    const coverUri = offlineList?.artworkPath
+      ? toLocalImageUri(offlineList.artworkPath)
+      : (item.album.coverArt
+          ? subsonicService.getCoverArtUrl(item.album.coverArt, 56)
+          : (subsonicService.getCoverArtUrl(item.album.id, 56) || null));
 
     return (
       <View style={styles.artwork}>
@@ -500,18 +604,22 @@ function LibraryScreenInternal() {
         )}
       </View>
     );
-  }, [styles.artwork, styles.artworkImage, styles.likedArtwork, styles.artistArtwork, colors.textMuted]);
+  }, [offlineLists, styles.artwork, styles.artworkImage, styles.likedArtwork, styles.artistArtwork, colors.textMuted]);
 
   const renderText = useCallback((item: LibraryListItem) => {
     if (item.type === 'liked-tracks') {
+      const downloaded = isDownloaded('liked-songs');
       return (
         <View style={styles.textWrap}>
           <Text numberOfLines={1} style={styles.itemTitle}>
             Liked Tracks
           </Text>
-          <Text numberOfLines={1} style={styles.subtitle}>
-            Playlist • {formatCount(item.trackCount, 'track')}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
+            {downloaded && <CheckCircle2 size={12} color={colors.primary} />}
+            <Text numberOfLines={1} style={[styles.subtitle, { marginTop: 0 }]}>
+              Playlist • {formatCount(item.trackCount, 'track')}
+            </Text>
+          </View>
         </View>
       );
     }
@@ -530,15 +638,19 @@ function LibraryScreenInternal() {
     }
 
     if (item.type === 'playlist') {
+      const downloaded = isDownloaded(item.playlist.id);
       return (
         <View style={styles.textWrap}>
           <Text numberOfLines={1} style={styles.itemTitle}>
             {item.playlist.name}
           </Text>
-          <Text numberOfLines={1} style={styles.subtitle}>
-            Playlist • {item.playlist.owner} •{' '}
-            {formatCount(item.playlist.songCount, 'track')}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
+            {downloaded && <CheckCircle2 size={12} color={colors.primary} />}
+            <Text numberOfLines={1} style={[styles.subtitle, { marginTop: 0 }]}>
+              Playlist • {item.playlist.owner} •{' '}
+              {formatCount(item.playlist.songCount, 'track')}
+            </Text>
+          </View>
         </View>
       );
     }
@@ -569,17 +681,21 @@ function LibraryScreenInternal() {
       );
     }
 
+    const downloaded = isDownloaded(item.album.id);
     return (
       <View style={styles.textWrap}>
         <Text numberOfLines={1} style={styles.itemTitle}>
           {item.album.name}
         </Text>
-        <Text numberOfLines={1} style={styles.subtitle}>
-          Album • {item.album.artists.map(artist => artist.name).join(', ')}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
+          {downloaded && <CheckCircle2 size={12} color={colors.primary} />}
+          <Text numberOfLines={1} style={[styles.subtitle, { marginTop: 0 }]}>
+            Album • {item.album.artists.map(artist => artist.name).join(', ') || item.album.artist}
+          </Text>
+        </View>
       </View>
     );
-  }, [styles.itemTitle, styles.subtitle, styles.textWrap]);
+  }, [styles.itemTitle, styles.subtitle, styles.textWrap, isDownloaded, colors.primary]);
 
   const openItem = useCallback((item: LibraryListItem) => {
     const nextRecentIds = [
@@ -638,13 +754,17 @@ function LibraryScreenInternal() {
           <Pressable android_ripple={{ color: colors.secondLayerThin }} style={styles.row} onPress={() => openItem(item)} onLongPress={() => {
             switch (item.type) {
               case "album":
-                openAlbumMenu(item.album)
+                openAlbumMenu(item.album);
+                break;
+              case "playlist":
+                openPlaylistMenu(item.playlist);
+                break;
             }
           }}>
             {renderArtwork(item)}
             {renderText(item)}
           </Pressable>
-        ), [colors.secondLayerThin, openItem, openAlbumMenu, renderArtwork, renderText, styles]);
+        ), [colors.secondLayerThin, openItem, openAlbumMenu, openPlaylistMenu, renderArtwork, renderText, styles]);
 
   return (
     <View style={styles.container}>
@@ -653,48 +773,64 @@ function LibraryScreenInternal() {
           Library
         </Text>
         <View style={styles.headerActions}>
-          {subsonicEnabled ? (
+          {(subsonicAvailable || hasOfflineLists) && (
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Downloads"
               style={styles.iconButton}
-              onPress={() => {
-                openFlyout({
-                  actions: [
-                    {
-                      id: 'create-playlist',
-                      label: 'Create playlist',
-                      onPress: async () => {
-                        const newPlaylist = await createPlaylist(
-                          `My playlist #${playlists.length + 2}`
-                        );
-                        if (newPlaylist) {
-                          navigation.navigate(
-                            ...(['Playlist', { playlist: newPlaylist }] as never),
-                          );
-                        } else {
-                          Alert.alert('Failed to create playlist', 'Please try again.');
-                        }
-                      },
-                      icon: ListPlus
-                    },
-                    {
-                      id: 'create-curation',
-                      label: 'Create curation',
-                      onPress: () => navigation.navigate('CreateCuration' as never),
-                      icon: Sparkles
-                    },
-                    {
-                      id: 'upload-songs',
-                      label: 'Upload songs',
-                      onPress: () => navigation.navigate('UploadSongs' as never),
-                      icon: Upload
-                    },
-                  ],
-                })
-              }}
+              onPress={() => navigation.navigate('Downloads' as never)}
             >
-              <Plus size={24} color={colors.text} />
+              {hasActiveDownloads ? (
+                <ActivityIndicator size={18} color={colors.primary} />
+              ) : (
+                <ArrowDownCircle size={24} color={colors.text} />
+              )}
             </Pressable>
-          ) : null}
+          )}
+          <Pressable
+            style={styles.iconButton}
+            onPress={() => {
+              if (!subsonicAvailable) {
+                navigation.navigate('CreateCuration' as never);
+                return;
+              }
+              openFlyout({
+                actions: [
+                  {
+                    id: 'create-playlist',
+                    label: 'Create playlist',
+                    onPress: async () => {
+                      const newPlaylist = await createPlaylist(
+                        `My playlist #${playlists.length + 2}`
+                      );
+                      if (newPlaylist) {
+                        navigation.navigate(
+                          ...(['Playlist', { playlist: newPlaylist }] as never),
+                        );
+                      } else {
+                        Alert.alert('Failed to create playlist', 'Please try again.');
+                      }
+                    },
+                    icon: ListPlus
+                  },
+                  {
+                    id: 'create-curation',
+                    label: 'Create curation',
+                    onPress: () => navigation.navigate('CreateCuration' as never),
+                    icon: Sparkles
+                  },
+                  {
+                    id: 'upload-songs',
+                    label: 'Upload songs',
+                    onPress: () => navigation.navigate('UploadSongs' as never),
+                    icon: Upload
+                  },
+                ],
+              })
+            }}
+          >
+            <Plus size={24} color={colors.text} />
+          </Pressable>
           <Pressable
             style={styles.iconButton}
             onPress={() => navigation.getParent()?.navigate('Settings' as never)}
@@ -704,48 +840,57 @@ function LibraryScreenInternal() {
         </View>
       </View>
 
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {isOffline ? (
+        <View style={styles.offlineStatus} accessibilityLiveRegion="polite">
+          <WifiOff size={18} color={colors.textMuted} />
+          <Text style={styles.offlineText}>You are offline</Text>
+        </View>
+      ) : error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.filtersScroll}
-        contentContainerStyle={styles.filtersRow}
-      >
-        {LIBRARY_FILTERS.map(({ key, label }) => {
-          const isActive = filter === key;
-          return (
-            <Pressable
-              key={key}
-              style={[
-                styles.filterPill,
-                isActive && styles.filterPillActive,
-              ]}
-              onPress={() => setFilter(key)}
-            >
-              <Text
+      {showFilters ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.filtersScroll}
+          contentContainerStyle={styles.filtersRow}
+        >
+          {LIBRARY_FILTERS.map(({ key, label }) => {
+            const isActive = filter === key;
+            return (
+              <Pressable
+                key={key}
                 style={[
-                  styles.filterPillText,
-                  isActive && styles.filterPillTextActive,
+                  styles.filterPill,
+                  isActive && styles.filterPillActive,
                 ]}
+                onPress={() => setFilter(key)}
               >
-                {label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    isActive && styles.filterPillTextActive,
+                  ]}
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : null}
 
       <FlatList
         data={filteredItems}
         keyExtractor={item => item.id}
         contentContainerStyle={styles.listContent}
-        refreshing={loading || playlistsLoading}
+        refreshing={!isOffline && (loading || playlistsLoading)}
         onRefresh={refreshLibrary}
         renderItem={renderItem}
         ListEmptyComponent={
           <Text style={styles.helperText}>
-            {subsonicEnabled
+            {isOffline
+              ? 'Your downloaded music will appear here.'
+              : subsonicAvailable
               ? 'Your liked tracks, playlists, artists, and albums will appear here.'
               : 'Connect an OpenSubsonic server to build your library.'}
           </Text>
@@ -769,6 +914,7 @@ function LibraryScreen() {
         { name: 'Curations', component: CurationsScreen },
         { name: 'CreateCuration', component: CreateCurationScreen },
         { name: 'UploadSongs', component: UploadSongsScreen },
+        { name: 'Downloads', component: DownloadsScreen },
       ]}
     />
   );
