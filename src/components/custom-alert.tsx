@@ -14,10 +14,6 @@ import {
   setAlertInputValue,
   subscribe,
   type AlertButton,
-  type AlertButtonStyle,
-  type AlertOptions,
-  type AlertPromptType,
-  type AlertPromptKeyboardType,
 } from './custom-alert-api'
 export type { AlertButton, AlertButtonStyle, AlertOptions, AlertPromptType, AlertPromptKeyboardType } from './custom-alert-api'
 

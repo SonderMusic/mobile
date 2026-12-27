@@ -7,7 +7,6 @@ import React, {
   useMemo,
 } from 'react';
 import { STORES, getItem, setItem, setStoredAppVersion, CURRENT_APP_VERSION } from '../utils/storage';
-import BootSplash from 'react-native-bootsplash';
 
 interface AppSetupContextType {
   setupCompleted: boolean | "unloaded";
@@ -54,7 +53,6 @@ export const AppSetupProvider: React.FC<{ children: React.ReactNode }> = ({
       setSelectedCountryState(storedCountry);
 
       setIsInitialized(true);
-      BootSplash.hide();
     };
     loadSetupStatus();
   }, []);

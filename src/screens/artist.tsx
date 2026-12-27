@@ -13,6 +13,11 @@ import { useLibrary } from '../contexts/library-context';
 import { usePlaylists } from '../contexts/playlists-context';
 import { AlbumCarousel } from '../components/album-carousel';
 import { formatCount } from '../utils/format';
+import {
+  AUDIO_QUALITY_COLORS,
+  getAudioQualityTier,
+} from '../utils/audio-quality';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 function formatDuration(duration: number): string {
   const safeDuration = Number.isFinite(duration)
@@ -224,7 +229,6 @@ function ArtistScreen({
       StyleSheet.create({
         container: {
           backgroundColor: colors.background,
-          paddingTop: insets.top + 8,
           paddingBottom: insets.bottom + 160,
         },
         headerRow: {
@@ -236,10 +240,14 @@ function ArtistScreen({
         backButton: {
           padding: 8,
           borderRadius: 64,
-          marginRight: 8,
           backgroundColor: colors.secondLayerThin,
           borderColor: colors.faint,
           borderWidth: 1,
+          minWidth: 0,
+          position: 'absolute',
+          left: 16,
+          top: insets.top + 16,
+          zIndex: 1000,
         },
         title: {
           fontSize: 32,
@@ -248,8 +256,8 @@ function ArtistScreen({
           flexShrink: 1,
         },
         hero: {
-          alignItems: 'center',
-          marginBottom: 16,
+          marginTop: -20,
+          paddingHorizontal: 32
         },
         artistBubble: {
           width: 180,
@@ -271,13 +279,11 @@ function ArtistScreen({
           color: colors.text,
           fontSize: 30,
           fontWeight: '800',
-          textAlign: 'center',
         },
         metaText: {
           color: colors.textMuted,
           fontSize: 13,
           marginTop: 6,
-          textAlign: 'center',
           opacity: 0.8,
         },
         favouritesButton: {
@@ -286,6 +292,7 @@ function ArtistScreen({
           justifyContent: 'center',
           flexDirection: 'row',
           gap: 8,
+          padding: 16,
           aspectRatio: 1,
           borderColor: colors.faint,
           borderWidth: 1,
@@ -295,29 +302,30 @@ function ArtistScreen({
           flexDirection: 'row',
           gap: 12,
           marginTop: 14,
-          paddingHorizontal: 16,
           width: '100%',
         },
         actionButton: {
-          flex: 1,
           borderRadius: 999,
-          paddingVertical: 12,
+          paddingVertical: 16,
           alignItems: 'center',
           justifyContent: 'center',
           flexDirection: 'row',
           gap: 8,
           borderColor: colors.faint,
           borderWidth: 1,
+          backgroundColor: colors.secondLayerThin,
         },
         playButton: {
           backgroundColor: '#16a34a',
+          flex: 1,
         },
-        shuffleButton: {
-          backgroundColor: colors.secondLayerThin,
+        iconAction: {
+          aspectRatio: 1,
+          flexShrink: 0
         },
         playButtonText: {
           color: '#FFFFFF',
-          fontSize: 14,
+          fontSize: 16,
           fontWeight: '700',
         },
         shuffleButtonText: {
@@ -326,29 +334,22 @@ function ArtistScreen({
           fontWeight: '700',
         },
         sectionTitle: {
-          color:
-            currentTheme === 'dark'
-              ? 'rgba(255, 255, 255, 0.4)'
-              : 'rgba(0, 0, 0, 0.4)',
-          fontSize: 12,           // text-xs
-          fontWeight: '600',      // font-semibold
-          letterSpacing: 1.2,     // tracking-widest (0.1em × 12px)
-          textTransform: 'uppercase',
-          paddingHorizontal: 16,
+          color: colors.text,
+          fontSize: 20,
+          fontWeight: '700',
         },
         trackRow: {
           flexDirection: 'row',
           alignItems: 'center',
           gap: 12,
           paddingVertical: 12,
-          borderBottomColor: colors.secondLayerThin,
-          borderBottomWidth: 1,
-          paddingHorizontal: 16,
+          paddingRight: 16,
+          paddingLeft: 24
         },
         trackIndex: {
           width: 24,
           color: colors.textMuted,
-          fontSize: 13,
+          fontSize: 14,
         },
         trackTextWrap: {
           flex: 1,
@@ -429,33 +430,57 @@ function ArtistScreen({
           width: '100%',
           height: '100%',
         },
+        artworkBlur: {
+          width: '100%',
+          height: '100%',
+          aspectRatio: 1,
+        },
       }),
     [colors, insets, shadows.main, currentTheme],
   );
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <View style={styles.headerRow}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          style={styles.backButton}
+      <Pressable
+        onPress={() => navigation.goBack()}
+        style={styles.backButton}
+      >
+        <ChevronLeft size={24} color={colors.text} />
+      </Pressable>
+      <View
+        style={[
+          {
+            aspectRatio: 1,
+            zIndex: 0,
+          },
+        ]}
+      >
+        {subsonicService.getCoverArtUrl(artistData.id) ? (
+          <Image
+            source={{ uri: subsonicService.getCoverArtUrl(artistData.id) || undefined }}
+            style={styles.artworkBlur}
+          />
+        ) : null}
+        <Svg
+          height="100%"
+          width="100%"
+          style={[StyleSheet.absoluteFill, { zIndex: 0 }]}
         >
-          <ChevronLeft size={24} color={colors.text} />
-        </Pressable>
-        <Text numberOfLines={1} style={styles.title}>
-          {route.params.pageTitle || 'Artist'}
-        </Text>
+          <Defs>
+            <LinearGradient id="grad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <Stop offset="0%" stopColor={colors.background} stopOpacity="0" />
+              <Stop
+                offset="100%"
+                stopColor={colors.background}
+                stopOpacity="1"
+              />
+            </LinearGradient>
+          </Defs>
+          <Rect width="100%" height="100%" fill="url(#grad)" />
+        </Svg>
       </View>
 
       <View style={styles.hero}>
-        <View style={styles.coverWrap}>
-          <Image
-            source={{
-              uri: subsonicService.getCoverArtUrl(artistData.id) || '',
-            }}
-            style={styles.coverImage}
-          />
-        </View>
         <Text numberOfLines={2} style={styles.artistName}>
           {artistData.name}
         </Text>
@@ -466,15 +491,14 @@ function ArtistScreen({
             onPress={playTopSongs}
             style={[styles.actionButton, styles.playButton]}
           >
-            <Play size={16} color={'#FFFFFF'} fill={'#FFFFFF'} />
-            <Text style={styles.playButtonText}>Play Top Songs</Text>
+            <Play size={20} color={'#FFFFFF'} fill={'#FFFFFF'} />
+            <Text style={styles.playButtonText}>Play</Text>
           </Pressable>
           <Pressable
             onPress={shuffleTopSongs}
-            style={[styles.actionButton, styles.shuffleButton]}
+            style={[styles.actionButton, styles.iconAction]}
           >
-            <Shuffle size={16} color={colors.text} />
-            <Text style={styles.shuffleButtonText}>Shuffle</Text>
+            <Shuffle size={20} color={colors.text} />
           </Pressable>
           <Pressable
             onPress={() => {
@@ -484,10 +508,10 @@ function ArtistScreen({
                 star({ albumId: artistData.id });
               }
             }}
-            style={styles.favouritesButton}
+            style={[styles.actionButton, styles.iconAction]}
           >
             <Heart
-              size={16}
+              size={20}
               color={
                 isStarred(artistData.id, 'artist') ? '#ef4444' : colors.text
               }
@@ -497,25 +521,27 @@ function ArtistScreen({
             />
           </Pressable>
         </View>
-
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            width: '100%',
-            marginTop: 32
-          }}
-        >
-          <Text style={styles.sectionTitle}>TOP SONGS</Text>
-        </View>
-        {topSongs.length === 0 ? (
-          <Text style={styles.emptyText}>No top songs found.</Text>
-        ) : null}
       </View>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          width: '100%',
+          marginTop: 32,
+          marginLeft: 20,
+        }}
+      >
+        <Text style={styles.sectionTitle}>Popular</Text>
+      </View>
+      {topSongs.length === 0 ? (
+        <Text style={styles.emptyText}>No top songs found.</Text>
+      ) : null}
 
       {topSongs.slice(0, 5).map((item, index) => {
         const isActive = currentSongId === item.id;
+        const qualityTier = isActive ? getAudioQualityTier(item) : null;
         return (
           <Pressable
             key={item.id}
@@ -524,10 +550,15 @@ function ArtistScreen({
             style={styles.trackRow}
           >
             <Text style={styles.trackIndex}>{index + 1}</Text>
+            <Image src={subsonicService.getCoverArtUrl(item.id, 48) || undefined} style={{ width: 48, height: 48, borderRadius: 8 }} />
             <View style={styles.trackTextWrap}>
               <Text
                 numberOfLines={1}
-                style={[styles.trackTitle, isActive && styles.activeTrack]}
+                style={[
+                  styles.trackTitle,
+                  isActive && styles.activeTrack,
+                  qualityTier && { color: AUDIO_QUALITY_COLORS[qualityTier] },
+                ]}
               >
                 {item.title}
               </Text>
@@ -542,9 +573,23 @@ function ArtistScreen({
           </Pressable>
         );
       })}
-      <View style={{ paddingLeft: 16, marginTop: 32 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          width: '100%',
+          marginTop: 22,
+          marginLeft: 20,
+        }}
+      >
+        <Text style={styles.sectionTitle}>Discography</Text>
+      </View>
+      {artistData.albumCount === 0 ? (
+        <Text style={styles.emptyText}>No albums found.</Text>
+      ) : null}
+      <View style={{ paddingLeft: 20, marginTop: 16 }}>
         <AlbumCarousel
-          title="Discography"
           fetchAlbums={async () => {
             const artistAlbums = await subsonicService.getArtist(
               route.params.artist.id,
@@ -557,7 +602,7 @@ function ArtistScreen({
                 (artistAlbums.data as SubsonicArtist).album?.map(album => ({
                   ...album,
                   title: album.name,
-                })) ?? []
+                })).reverse() ?? []
               );
             }
             return [];

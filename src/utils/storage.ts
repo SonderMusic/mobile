@@ -22,6 +22,8 @@ export const STORES = {
   SPOTIFY_TRANSFER: 'spotify-transfer',
   OFFLINE_DOWNLOADS: 'offline-downloads',
   APP_VERSION: 'app-version',
+  PIXABAY: 'pixabay',
+  CANVAS: 'canvas',
 } as const;
 
 export type StoreKey = (typeof STORES)[keyof typeof STORES];

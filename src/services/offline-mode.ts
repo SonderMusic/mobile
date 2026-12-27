@@ -1,10 +1,8 @@
 import { SubsonicSong } from '../types/subsonic';
 import { audioCacheService } from './audio-cache-service';
-import { useAudioCacheStore } from '../stores/audio-cache-store';
+
 import type { NetworkState } from '../types/audio-cache';
 
-// Get the underlying store for non-React usage
-const audioCacheStore = useAudioCacheStore;
 
 export interface OfflineModeState {
   isOffline: boolean;
@@ -66,9 +64,7 @@ class OfflineModeService implements OfflineModeActions {
   }
 
   checkOfflineAvailability(songs: SubsonicSong[]): SubsonicSong[] {
-    const cachedIds = audioCacheStore.getState().getCachedSongIds();
-    const cachedSet = new Set(cachedIds);
-    return songs.filter((song) => cachedSet.has(song.id));
+    return songs.filter(song => audioCacheService.isSongCached(song.id));
   }
 
   getOfflineQueue(queue: SubsonicSong[]): SubsonicSong[] {

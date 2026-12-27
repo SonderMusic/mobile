@@ -55,7 +55,7 @@ export function BottomAura({ preset = 'flow', intensity, spread, speed, radius =
   const uniforms = useDerivedValue(() => ({
     resolution: [size.width, size.height], time: elapsed.value,
     intensity: brightness * (reducedMotion ? 0.65 : 1), spread: depth, radius: corner,
-  }), [size.width, size.height, brightness, reducedMotion, depth, corner]);
+  }));
 
   return <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
     style={[StyleSheet.absoluteFill, { zIndex: 100 }, style]}

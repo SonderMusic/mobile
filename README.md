@@ -1,37 +1,42 @@
-# Sway Music
+# Sonder
 
-Sway is an ecosystem of apps that help you discover, organise, and enjoy your music. This repository hosts the **mobile** app, a React Native music and internet radio player, which allows you to listen to radio stations, connect your own Subsonic/OpenSubsonic music server, and keep your favourite stations and music together in one app.
+**Your music, from your server and your device.**
 
-You can use Sway for radio without configuring a music server, or enable Subsonic during setup to browse and stream your personal collection.
+Sonder is a mobile music player built around streaming from OpenSubsonic-compatible servers and playing music stored on your device. Connect a server to browse and stream your personal collection, add local folders for music already on your phone, or use both libraries together. Internet radio is available as an additional way to listen.
 
-## What the app does
+## Music in Sonder
 
-- **Internet radio:** Discover and search stations through [Radio Browser](https://www.radio-browser.info/), save favourites, revisit listening history, and organise stations into curated collections.
-- **Your music library:** Connect to a Subsonic/OpenSubsonic-compatible server to browse albums, artists, genres, and songs, search your collection, and manage playlists and starred music.
+- **OpenSubsonic streaming:** Connect to an OpenSubsonic or compatible Subsonic server to browse albums, artists, genres, and songs; search your collection; and manage playlists and starred tracks. Sonder recognises Navidrome and other supported servers.
+- **Server-aware quality selection:** Discover the transcoding formats your server supports and choose Original, CD-quality Lossless when available, or a discovered Low profile with a selectable bitrate. Data Saver can switch streaming to Low on cellular or other metered connections while preserving your usual quality choice for unmetered connections. Original playback remains available when transcoding is unsupported.
+- **Music stored on your device:** Choose folders for Sonder to scan and keep indexed in a Local Files library. Play those tracks directly from your device without streaming them from a server.
+- **Offline downloads:** Save music from your connected server in Sonder’s private storage for offline listening. These downloads are separate from the music folders in your Local Files library and can be removed to free space.
 - **Playback controls:** Manage the queue, play next, shuffle, repeat, and set a sleep timer. Autoplay can extend the queue with similar songs.
-- **Spotify library transfer:** Authorise Spotify to read playlists, liked songs, saved albums, and followed artists, then review matches against music on your Subsonic server. This matches existing music—it does not download audio from Spotify or provide Spotify playback.
-- **Car view:** A simplified interface with larger playback controls and configurable shortcuts to music and stations. This is an in-app view, not an Android Auto or CarPlay integration.
-- **Appearance and storage:** Customise the app's appearance, inspect local storage usage, and clear cached files.
+
+## More ways to listen
+
+- **Internet radio:** Discover and search stations through [Radio Browser](https://www.radio-browser.info/), save favourites, revisit listening history, and organise stations into curated collections. Radio does not require a music server.
+- **Car view:** Use a simplified in-app interface with larger playback controls and configurable shortcuts to music and stations. This is not an Android Auto or CarPlay integration.
+- **Spotify library transfer:** Authorise Spotify to read playlists, liked songs, saved albums, and followed artists, then review matches against music in your Subsonic library. This matches existing music; it does not download audio from Spotify or provide Spotify playback.
+- **Appearance and storage:** Customise the app’s appearance, inspect local storage usage, and clear cached files.
 - **Android audio options:** Request exclusive access to a USB DAC and enable best-effort sample-rate and bit-depth matching. Availability depends on the device, DAC, and playback path; bit-perfect output is not guaranteed.
-- **Offline playback:** Download music for offline listening. Downloads are stored in the app's private storage and can be removed to free space.
 
-## Getting started in the app
+## Getting started
 
-1. Complete the welcome flow and choose your country for radio discovery.
-2. Either skip music-server setup to use radio, or enable Subsonic and enter your server URL and credentials.
-3. Use **Home** to discover content, **Library** to find saved stations and music, and **Search** to look for something specific.
-4. Open **Now Playing** for playback controls, or use **Settings** to adjust the experience and start a Spotify library transfer.
+1. Complete the welcome flow.
+2. Connect your OpenSubsonic or compatible Subsonic server to stream your collection. You can also choose folders on your device to build a Local Files library; either source can be used on its own.
+3. Browse and search from **Home** and **Library**, or use **Search** to find a track, album, artist, or station.
+4. Open **Now Playing** for playback controls. Visit **Settings → Playback** to choose streaming quality and configure Data Saver.
 
-Radio and music streaming require a network connection. The current music playback path streams directly from the server; offline playback is not currently wired into that path.
+Streaming from a server and listening to internet radio require a network connection. Local Files playback and downloaded tracks are available offline.
 
 ## Development
 
-The app uses TypeScript, React 19, and React Native 0.87, with React Navigation, MMKV-backed local storage, and native audio playback integrations. The repository contains Android and iOS projects; Android-specific audio features are not available on iOS.
+Sonder Mobile uses TypeScript, React 19, and React Native 0.87, with React Navigation, MMKV-backed local storage, and native audio playback integrations. The repository contains Android and iOS projects; Android-specific audio features are not available on iOS.
 
 ### Prerequisites
 
 - Node.js **22.11.0 or newer**.
-- pnpm. The repository's pnpm configuration applies a patch to `react-native-track-player`.
+- pnpm. The repository’s pnpm configuration applies a patch to `react-native-track-player`.
 - A working [React Native development environment](https://reactnative.dev/docs/set-up-your-environment).
 - Android Studio and the Android SDK for Android development.
 - macOS, Xcode, Ruby/Bundler, and CocoaPods for iOS development.
@@ -73,6 +78,23 @@ pnpm android
 pnpm ios
 ```
 
+### Pixabay genre artwork (optional)
+
+Genre cards use a bundled dictionary for common genres and Pixabay search for other genres. Copy `.env.example` to `.env` and add a free API key from the [Pixabay API docs](https://pixabay.com/api/docs/):
+
+```sh
+cp .env.example .env
+# then set PIXABAY_API_KEY in .env
+```
+
+Restart Metro with a cleared cache after changing `.env`:
+
+```sh
+pnpm start --reset-cache
+```
+
+The search query appends `music`, requests landscape photos only, and filters AI-generated results before caching. Common genres work without a key. Without a key, or when a request fails, unknown genres use deterministic fallback colors. For release builds, add `PIXABAY_API_KEY` as a repository secret; the Android release workflow writes it into `.env` before bundling. Because this is a client-side key, it is present in the compiled app bundle.
+
 ### Checks
 
 ```sh
@@ -85,6 +107,6 @@ pnpm test
 - `src/screens/` — browsing, playback, onboarding, car view, and settings screens.
 - `src/components/` — shared UI and navigation components.
 - `src/contexts/` — playback, library, playlists, favourites, history, theme, and other shared state.
-- `src/services/` — Subsonic access, Spotify authorisation and transfer matching, and storage/cache services.
+- `src/services/` — Subsonic access, local-media scanning, Spotify authorisation and transfer matching, and storage/cache services.
 - `src/utils/` — shared helpers and native audio bridges.
 - `android/` and `ios/` — native platform projects.

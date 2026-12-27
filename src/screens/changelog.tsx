@@ -14,8 +14,6 @@ import {
   ChevronLeft,
   Plus,
   RefreshCw,
-  Sparkles,
-  Tag,
   Wrench,
   X,
 } from 'lucide-react-native';
@@ -27,7 +25,6 @@ import { setStoredAppVersion, CURRENT_APP_VERSION } from '../utils/storage';
 import type { RootStackParamList } from '../types';
 import type {
   ChangelogData,
-  ChangelogItem,
   ChangelogItemType,
   ChangelogRelease,
 } from '../types/changelog';
@@ -98,7 +95,7 @@ export default function ChangelogScreen() {
     if (navigation.canGoBack()) {
       navigation.goBack();
     } else {
-      navigation.replace('Main', { screen: 'Home' });
+      navigation.replace('Main', { screen: 'Home', params: { screen: 'HomeMain' } });
     }
   }, [navigation, release]);
 
@@ -178,8 +175,7 @@ export default function ChangelogScreen() {
           paddingHorizontal: 10,
           paddingVertical: 4,
           borderRadius: 999,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
+          borderColor: colors.textMuted,
           borderWidth: 1,
         },
         versionTagText: {
@@ -215,9 +211,8 @@ export default function ChangelogScreen() {
           paddingHorizontal: 14,
           paddingVertical: 8,
           borderRadius: 999,
-          backgroundColor: colors.secondLayerThin,
+          borderColor: colors.secondLayer,
           borderWidth: 1,
-          borderColor: colors.faint,
         },
         filterPillActive: {
           backgroundColor: colors.text,
@@ -238,10 +233,8 @@ export default function ChangelogScreen() {
         },
         itemCard: {
           padding: 16,
-          borderRadius: 8,
-          backgroundColor: colors.secondLayerThin,
           borderWidth: 1,
-          borderColor: colors.faint,
+          borderColor: colors.line,
           gap: 10,
           boxShadow: shadows.glass,
         },
@@ -254,9 +247,6 @@ export default function ChangelogScreen() {
           flexDirection: 'row',
           alignItems: 'center',
           gap: 4,
-          paddingHorizontal: 8,
-          paddingVertical: 4,
-          borderRadius: 64,
         },
         badgeText: {
           fontSize: 11,
@@ -265,21 +255,18 @@ export default function ChangelogScreen() {
           letterSpacing: 0.5,
         },
         addedBadge: {
-          backgroundColor: '#10b98118',
           borderColor: '#10b98140',
         },
         addedBadgeText: {
           color: '#10b981',
         },
         changedBadge: {
-          backgroundColor: '#0ea5e918',
           borderColor: '#0ea5e940',
         },
         changedBadgeText: {
           color: '#0ea5e9',
         },
         fixedBadge: {
-          backgroundColor: '#eab30818',
           borderColor: '#eab30840',
         },
         fixedBadgeText: {
@@ -308,9 +295,9 @@ export default function ChangelogScreen() {
           bottom: 0,
           left: 0,
           right: 0,
-          paddingHorizontal: 20,
-          paddingTop: 12,
-          paddingBottom: Math.max(insets.bottom, 16),
+          paddingHorizontal: 30,
+          paddingTop: 8,
+          paddingBottom: Math.max(insets.bottom, 20),
           backgroundColor: colors.background,
           borderTopWidth: 1,
           borderTopColor: colors.faint,
@@ -325,7 +312,7 @@ export default function ChangelogScreen() {
           gap: 8,
         },
         continueButtonText: {
-          color: '#FFFFFF',
+          color: colors.background,
           fontSize: 16,
           fontWeight: '700',
         },
@@ -445,9 +432,8 @@ export default function ChangelogScreen() {
       {/* Floating Bottom Action Bar */}
       <View style={styles.bottomContainer}>
         <TouchableScale style={styles.continueButton} onPress={handleDismiss}>
-          <Sparkles size={18} color="#FFFFFF" />
           <Text style={styles.continueButtonText}>
-            {isModal ? 'Got It' : 'Explore Sway'}
+            got it
           </Text>
         </TouchableScale>
       </View>

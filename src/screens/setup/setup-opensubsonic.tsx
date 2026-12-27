@@ -1,4 +1,4 @@
-import { ActivityIndicator, Animated, KeyboardAvoidingView, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Animated, KeyboardAvoidingView, StyleSheet, TextInput, View } from 'react-native';
 import Text from '../../components/text';
 import { useMemo, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,7 +10,8 @@ import { useSubsonic } from '../../contexts/subsonic-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList, SetupStackParamList } from '../../types';
 import { CompositeScreenProps } from '@react-navigation/native';
-import { useAppSetup } from '../../contexts/app-setup-context';
+import TouchableScale from '../../components/touchable-scale';
+import { getFontFamily } from '../../utils/fonts';
 
 type SetupSubsonicNavigationProp = CompositeScreenProps<
   NativeStackScreenProps<SetupStackParamList, 'SetupSubsonic'>,
@@ -28,9 +29,12 @@ function SetupOpenSubsonicScreen({ navigation }: SetupSubsonicNavigationProp) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { height } = useKeyboardAnimation();
-  const { setSubsonicEnabled } = useSubsonic();
-  const { completeSetup } = useAppSetup();
+  const { setSubsonicEnabled, loggedIn } = useSubsonic();
   const handleSave = async () => {
+    if (loggedIn) {
+      navigation.navigate('LocalMedia');
+      return;
+    }
     if (!serverUrl || !username || !password) {
       setError('Please fill in server URL, username, and password');
       return;
@@ -48,15 +52,7 @@ function SetupOpenSubsonicScreen({ navigation }: SetupSubsonicNavigationProp) {
       if (status.success) {
         setPassword('');
         setSubsonicEnabled(true);
-        completeSetup();
-
-        const parent = navigation.getParent();
-        if (parent) {
-          parent.reset({
-            index: 0,
-            routes: [{ name: 'Main' }],
-          });
-        }
+        navigation.navigate('LocalMedia');
       } else {
         setError(
           status.error ||
@@ -77,16 +73,16 @@ function SetupOpenSubsonicScreen({ navigation }: SetupSubsonicNavigationProp) {
       StyleSheet.create({
         container: {
           flex: 1,
-          gap: 32,
-          paddingBottom: insets.bottom + 32,
+          gap: 16,
           width: '100%',
           justifyContent: 'flex-start',
           alignItems: 'flex-start',
+          paddingTop: insets.top + 16
         },
         title: {
           color: colors.text,
-          fontSize: 25,
-          fontWeight: '300',
+          fontSize: 18,
+          fontFamily: getFontFamily(900, 'normal', 'unbounded'),
         },
         subtitle: {
           color: colors.textMuted,
@@ -94,32 +90,33 @@ function SetupOpenSubsonicScreen({ navigation }: SetupSubsonicNavigationProp) {
           fontWeight: '300',
         },
         pageContainer: {
-          maxHeight: 520,
+          flex: 1,
           width: '100%',
           overflow: 'hidden',
-          gap: 16,
-          paddingHorizontal: 20,
+          paddingHorizontal: 16,
         },
         form: {
-          gap: 16,
+          gap: 14,
+          marginTop: 22
         },
         fieldGroup: {
           gap: 8,
         },
         label: {
-          color: colors.text,
+          color: "#5c5c5c",
           fontSize: 12,
-          letterSpacing: 0.5,
-          marginLeft: 4,
+          textTransform: 'uppercase',
+          fontFamily: getFontFamily('regular', 'normal', 'jetBrainsMono'),
         },
         input: {
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: '#97979F29',
-          backgroundColor: colors.secondLayerThin,
+          borderWidth: 2,
+          borderColor: '#5C5C5C',
           color: colors.text,
           paddingHorizontal: 12,
           paddingVertical: 12,
+        },
+        focusedInput: {
+          borderColor: colors.text,
         },
         statusText: {
           fontSize: 12,
@@ -153,65 +150,51 @@ function SetupOpenSubsonicScreen({ navigation }: SetupSubsonicNavigationProp) {
         iconButtonDanger: {
           backgroundColor: 'rgba(239, 68, 68, 0.24)',
         },
-        nextButtonContainer: {
-          overflow: 'hidden',
-          borderRadius: 64,
-          textAlign: 'center',
-          marginHorizontal: 32,
-          position: 'absolute',
-          bottom: 16 + insets.bottom,
-          transform: [{ translateY: height }],
-          left: 0,
-          right: 0,
+        row: {
+          flexDirection: 'row',
+        },
+        header: {
+          marginLeft: 16,
+        },
+        navigationContainer: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          paddingHorizontal: 32,
+          paddingBottom: insets.bottom + 20,
+          paddingTop: 8,
         },
         nextButton: {
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 4,
-          width: '100%',
-          paddingVertical: 16,
-          flexShrink: 0,
-          justifyContent: 'center',
-          backgroundColor: colors.primary,
-        },
-        previousButtonContainer: {
-          overflow: 'hidden',
-          borderRadius: 64,
-          borderColor: '#97979F0A',
-          borderWidth: 1,
-          backgroundColor: '#97979F29',
-        },
-        previousButton: {
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 4,
           flex: 1,
-          paddingVertical: 16,
-          paddingHorizontal: 16,
+          padding: 12,
+          backgroundColor: colors.primary,
+          borderWidth: 1,
+          borderColor: colors.faint,
+          borderRadius: 64,
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000,
         },
         nextButtonText: {
-          color: '#FFFFFF',
+          color: colors.background,
           fontSize: 16,
           textAlign: 'center',
           width: '100%',
-        },
-        row: {
-          flexDirection: 'row',
+          fontFamily: getFontFamily(700, 'normal')
         },
         backButton: {
           padding: 8,
           borderRadius: 64,
-          marginRight: 8,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
-          borderWidth: 1,
           minWidth: 0,
           zIndex: 1000,
-          marginLeft: 16,
-          marginTop: insets.top + 16,
+          flex: 1,
         },
-        header: {
-          marginLeft: 16,
+        backButtonText: {
+          color: colors.text,
+          fontSize: 16,
+          textAlign: 'center',
+          width: '100%',
+          fontFamily: getFontFamily(700, 'normal')
         },
       }),
     [insets, colors, height],
@@ -220,17 +203,12 @@ function SetupOpenSubsonicScreen({ navigation }: SetupSubsonicNavigationProp) {
   return (
     <KeyboardAvoidingView
       behavior={'padding'}
-      keyboardVerticalOffset={100}
+      keyboardVerticalOffset={insets.bottom * -1}
       style={styles.container}
     >
-      <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
-        <ChevronLeft size={24} color={colors.text} />
-      </Pressable>
-      <View style={styles.header}>
-        <Text style={styles.title}>Welcome Back</Text>
-        <Text style={styles.subtitle}>Enter your OpenSubsonic credentials</Text>
-      </View>
       <View style={styles.pageContainer}>
+        <Text style={styles.title}>connect your server</Text>
+        <Text style={{ marginTop: 14, color: colors.text, fontFamily: getFontFamily('regular', 'normal') }}>Enter the address you use to open it in a browser.</Text>
         {error && (
           <Text style={[styles.statusText, styles.errorText]}>{error}</Text>
         )}
@@ -247,6 +225,7 @@ function SetupOpenSubsonicScreen({ navigation }: SetupSubsonicNavigationProp) {
               placeholder="https://your-server.com"
               placeholderTextColor="#A1A1AA"
               style={styles.input}
+              cursorColor={colors.text}
             />
           </View>
 
@@ -260,6 +239,7 @@ function SetupOpenSubsonicScreen({ navigation }: SetupSubsonicNavigationProp) {
               placeholder="Your username"
               placeholderTextColor="#A1A1AA"
               style={styles.input}
+              cursorColor={colors.text}
             />
           </View>
 
@@ -274,24 +254,34 @@ function SetupOpenSubsonicScreen({ navigation }: SetupSubsonicNavigationProp) {
               placeholder="Your password"
               placeholderTextColor="#A1A1AA"
               style={styles.input}
+              cursorColor={colors.text}
             />
           </View>
         </View>
       </View>
 
-      <Animated.View style={styles.nextButtonContainer}>
-        <Pressable
-          style={[styles.nextButton, loading ? { opacity: 0.5 } : {}]}
-          android_ripple={{ color: 'rgba(34, 197, 94, 0.4)' }}
+      <Animated.View style={styles.navigationContainer}>
+        <TouchableScale
+          style={styles.backButton}
+          onPress={() => {
+            navigation.goBack();
+          }}
+        >
+          <Text style={styles.backButtonText}>back</Text>
+        </TouchableScale>
+        <TouchableScale
+          style={styles.nextButton}
           onPress={handleSave}
           disabled={loading}
         >
           {loading ? (
             <ActivityIndicator color={colors.text} size={16} />
+          ) : !loggedIn ? (
+            <Text style={styles.nextButtonText}>log in</Text>
           ) : (
-            <Text style={styles.nextButtonText}>Log In</Text>
+            <Text style={styles.nextButtonText}>continue</Text>
           )}
-        </Pressable>
+        </TouchableScale>
       </Animated.View>
     </KeyboardAvoidingView>
   );

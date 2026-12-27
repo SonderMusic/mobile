@@ -23,6 +23,7 @@ module.exports = {
     delete: jest.fn(key => {
       store.delete(key);
     }),
+    getAllKeys: jest.fn(() => Array.from(store.keys())),
     clearAll: jest.fn(() => {
       store.clear();
     }),

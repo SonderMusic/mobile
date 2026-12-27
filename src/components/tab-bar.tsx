@@ -1,12 +1,10 @@
-import { useOfflineDownloadStore } from '../stores/offline-downloads-store';
-import { toLocalImageUri } from '../utils/offline-paths';
 /** eslint-disable react-native/no-inline-styles */
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useEffect, useMemo, useState } from 'react';
-import { useAudioPlayer } from '../contexts/audio-player-context';
-import subsonicService from '../utils/subsonic';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { usePlaybackTarget } from '../hooks/usePlaybackTarget';
+import { disconnect } from '../stores/sonder-remote';
 import { Disc3, Heart, Pause, Play, SkipForward } from 'lucide-react-native';
 import { useAppTheme } from '../contexts/theme-context';
 import { useFavourites } from '../contexts/favourites-context';
@@ -33,40 +31,37 @@ function TabBar({
   const { subsonicEnabled } = useSubsonic();
   const { isFavourite, toggleFavourite } = useFavourites();
   const {
+    local,
+    remote,
+    remoteTrack,
+    coverUrl,
     currentSong,
     currentStation,
     currentStationSong,
+    canControl,
     isPlaying,
     playNext,
     resume,
     pause,
-  } = useAudioPlayer();
-  const colorScheme = useAppTheme().resolvedTheme
+  } = usePlaybackTarget();
+  const desktop = remote?.desktop;
+  const lastDesktop = useRef<typeof desktop>(undefined);
+  useEffect(() => {
+    const switched = lastDesktop.current !== desktop;
+    lastDesktop.current = desktop;
+    if (!desktop || !local.isPlaying) return;
+    if (switched) local.pause();
+    else disconnect();
+  }, [desktop, local.isPlaying, local.pause]);
+  const colorScheme = useAppTheme().resolvedTheme;
   const [coverError, setCoverError] = useState(false);
   const openNowPlaying = () => {
     navigation.navigate('NowPlaying' as never);
   };
 
   useEffect(() => {
-    // Reset cover error state when song or station changes
     setCoverError(false);
-  }, [currentSong?.id, currentStation?.id, currentStationSong]);
-
-  const coverUrl = useMemo(() => {
-    if (currentSong) {
-      const offlineSong = useOfflineDownloadStore.getState().songs[currentSong.id];
-      if (offlineSong?.status === 'completed' && offlineSong.artworkPath) {
-        return toLocalImageUri(offlineSong.artworkPath);
-      }
-      return subsonicService.getCoverArtUrl(currentSong.coverArt || currentSong.id);
-    } else if (currentStationSong && currentStationSong.albumArt) {
-      return currentStationSong.albumArt.imageUrl;
-    } else if (currentStation) {
-      return currentStation.favicon;
-    } else {
-      return null;
-    }
-  }, [currentStationSong, currentSong, currentStation]);
+  }, [coverUrl]);
 
   const styles = useMemo(
     () =>
@@ -77,19 +72,23 @@ function TabBar({
           boxShadow: shadows.main,
           left: 0,
           right: 0,
-          padding: 4,
+          paddingHorizontal: 12,
           paddingBottom: bottom,
           gap: 4,
         },
         item: {
           flex: 1,
           padding: 12,
+          gap: 8,
           alignItems: 'center',
           justifyContent: 'center',
-          flexDirection: 'column',
-          borderWidth: 1,
-          borderColor: 'transparent',
-          borderRadius: 18,
+          flexDirection: 'row',
+          paddingHorizontal: 16,
+          paddingVertical: 10,
+          borderRadius: 50,
+        },
+        selectedItem: {
+          backgroundColor: colors.text,
         },
         itemWrapper: {
           flex: 1,
@@ -100,14 +99,14 @@ function TabBar({
           flexDirection: 'row',
           gap: 8,
           padding: 8,
-          borderRadius: 12,
+          borderRadius: 16,
           flex: 1,
           width: '100%',
           justifyContent: 'space-between',
           alignItems: 'center',
-          backgroundColor: colors.background,
-          borderWidth: 1,
-          borderColor: colors.secondLayer,
+          backgroundColor: colors.secondLayer,
+          borderWidth: 0.5,
+          borderColor: colors.subtle,
         },
         miniPlayerInfoWrap: {
           flexDirection: 'row',
@@ -134,7 +133,7 @@ function TabBar({
           left: 0,
           right: 0,
           height: 150, // adjust to taste
-        }
+        },
       }),
     [bottom, shadows.main, colors],
   );
@@ -143,105 +142,122 @@ function TabBar({
     <>
       <View style={styles.container}>
         <LinearGradient
-          colors={[colorScheme === "dark" ? 'rgba(0,0,0,1)' : 'rgba(255,255,255,0.8)', 'transparent']}
+          colors={['#000000E4', 'transparent']}
           start={{ x: 0, y: 1 }}
           end={{ x: 0, y: 0 }}
           style={styles.gradient}
         />
-        {(currentSong || currentStation || isPlaying) && (
-          <View
-            style={{
-              borderRadius: 12,
-              overflow: 'hidden',
-              position: 'relative',
-            }}
+        {(remote || currentSong || currentStation || isPlaying) && (
+          <TouchableScale
+            onPress={openNowPlaying}
+            style={styles.miniPlayer}
+            scale={0.98}
           >
-            <TouchableScale
-              onPress={openNowPlaying}
-              android_ripple={{ color: colors.secondLayerThinActive }}
-              style={styles.miniPlayer}
-            >
-              <View style={styles.miniPlayerInfoWrap}>
-                {coverError ? (
-                  <View
-                    style={{
-                      width: 48,
-                      height: 48,
-                      borderRadius: 4,
-                      backgroundColor: colors.secondLayerThin,
-                      justifyContent: 'center',
-                      alignItems: 'center',
-                    }}
-                  >
-                    <Disc3
-                      size={16}
-                      color={colors.text}
-                      />
-                  </View>
-                ) : (
-                  <Image
-                    source={{ uri: coverUrl || undefined }}
-                    style={{ width: 48, height: 48, borderRadius: 4 }}
-                    onError={() => setCoverError(true)}
-                  />
-                )}
-                <View style={styles.miniPlayerTextWrap}>
-                  <Text
-                    style={{
-                      color: colors.text,
-                      fontSize: 16,
-                      fontWeight: 'bold',
-                      overflow: 'hidden',
-                    }}
-                    numberOfLines={1}
-                  >
-                    {currentSong?.title ||
+            <View style={styles.miniPlayerInfoWrap}>
+              {!coverUrl || coverError ? (
+                <View
+                  style={{
+                    width: 52,
+                    height: 52,
+                    borderRadius: 8,
+                    backgroundColor: colors.secondLayerThin,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                  }}
+                >
+                  <Disc3 size={16} color={colors.text} />
+                </View>
+              ) : (
+                <Image
+                  source={{ uri: coverUrl || undefined }}
+                  style={{ width: 52, height: 52, borderRadius: 8 }}
+                  onError={() => setCoverError(true)}
+                />
+              )}
+              <View style={styles.miniPlayerTextWrap}>
+                <Text
+                  style={{
+                    color: colors.text,
+                    fontSize: 16,
+                    fontWeight: 'bold',
+                    overflow: 'hidden',
+                  }}
+                  numberOfLines={1}
+                >
+                  {remote
+                    ? remoteTrack?.name || 'Nothing is playing'
+                    : currentSong?.title ||
                       currentStationSong?.track?.title ||
                       currentStation?.name ||
                       'Unknown Title'}
-                  </Text>
-                  {(currentSong || currentStationSong) && (
-                    <Text
-                      style={{
-                        color: colors.textMuted,
-                        fontSize: 14,
-                        opacity: 0.7,
-                      }}
-                      numberOfLines={1}
-                    >
-                      {currentSong
-                        ? formatArtists(currentSong.artists) || 'Unknown Artist'
-                        : currentStationSong &&
-                          currentStationSong.track &&
-                          currentStationSong.track.artist
-                        ? currentStationSong.track.artist
-                        : ''}
-                    </Text>
-                  )}
-                </View>
-              </View>
-              <View style={styles.miniPlayerControls}>
-                {currentSong && (
-                  <Pressable
-                    onPress={playNext}
-                    android_ripple={{
-                      color: colors.secondLayerThin,
-                      borderless: true,
-                      radius: 24,
+                </Text>
+                {(remote || currentSong || currentStationSong) && (
+                  <Text
+                    style={{
+                      color: colors.textMuted,
+                      fontSize: 14,
+                      opacity: 0.7,
                     }}
+                    numberOfLines={1}
+                  >
+                    {remote
+                      ? [remoteTrack?.artist, remote.desktop.name]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : currentSong
+                      ? formatArtists(currentSong.artists) || 'Unknown Artist'
+                      : currentStationSong &&
+                        currentStationSong.track &&
+                        currentStationSong.track.artist
+                      ? currentStationSong.track.artist
+                      : ''}
+                  </Text>
+                )}
+              </View>
+            </View>
+            {canControl && (
+              <View style={styles.miniPlayerControls}>
+                <TouchableScale
+                  onPress={() => {
+                    if (isPlaying) {
+                      pause();
+                    } else {
+                      resume();
+                    }
+                  }}
+                  style={{
+                    padding: 12,
+                    borderRadius: 64,
+                    backgroundColor: colors.text,
+                  }}
+                >
+                  {isPlaying ? (
+                    <Pause
+                      size={20}
+                      color={colors.background}
+                      fill={colors.background}
+                      strokeWidth={0.1}
+                    />
+                  ) : (
+                    <Play
+                      size={20}
+                      color={colors.background}
+                      fill={colors.background}
+                      strokeWidth={0.1}
+                    />
+                  )}
+                </TouchableScale>
+                {(remote || currentSong) && (
+                  <TouchableScale
+                    onPress={playNext}
                     style={{ padding: 8, borderRadius: 64 }}
                   >
                     <SkipForward size={20} color={colors.text} />
-                  </Pressable>
+                  </TouchableScale>
                 )}
                 {currentStation && (
-                  <Pressable
+                  <TouchableScale
                     onPress={() => toggleFavourite(currentStation)}
-                    android_ripple={{
-                      color: colors.secondLayerThin,
-                      borderless: true,
-                      radius: 24,
-                    }}
                     style={{ padding: 12, borderRadius: 64 }}
                   >
                     <Heart
@@ -251,35 +267,11 @@ function TabBar({
                       }
                       fill={isFavourite(currentStation.id) ? '#ef4444' : 'none'}
                     />
-                  </Pressable>
+                  </TouchableScale>
                 )}
-                <Pressable
-                  onPress={() => {
-                    if (isPlaying) {
-                      pause();
-                    } else {
-                      resume();
-                    }
-                  }}
-                  android_ripple={{
-                    color: colors.secondLayerThin,
-                    borderless: true,
-                    radius: 24,
-                  }}
-                  style={{
-                    padding: 8,
-                    borderRadius: 64,
-                  }}
-                >
-                  {isPlaying ? (
-                    <Pause size={20} color={colors.text} />
-                  ) : (
-                    <Play size={20} color={colors.text} />
-                  )}
-                </Pressable>
               </View>
-            </TouchableScale>
-          </View>
+            )}
+          </TouchableScale>
         )}
         <View style={{ flexDirection: 'row', flex: 1, gap: 8 }}>
           {state.routes
@@ -332,24 +324,29 @@ function TabBar({
                       scale={0.9}
                       onPress={onPress}
                       onLongPress={onLongPress}
-                      style={[
-                        styles.item,
-                      ]}
+                      style={[styles.item]}
                     >
                       {options.tabBarIcon &&
                         options.tabBarIcon({
                           focused: isFocused,
-                          color: isFocused ? colors.text : colors.textMuted,
-                          size: 24
+                          color: isFocused ? '#FFFFFF' : colors.textMuted,
+                          size: 20,
                         })}
-                      <Text style={{ color: isFocused ? colors.text : colors.textMuted }}>{route.name}</Text>
+                      <Text
+                        style={{
+                          color: isFocused ? '#FFFFFF' : colors.textMuted,
+                          fontSize: 20,
+                        }}
+                      >
+                        {route.name.toLowerCase()}
+                      </Text>
                     </TouchableScale>
                   </View>
                 );
               },
             )}
         </View>
-        <BitPerfectLabel />
+        {!remote && <BitPerfectLabel />}
       </View>
     </>
   );

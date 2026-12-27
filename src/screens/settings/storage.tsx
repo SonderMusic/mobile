@@ -6,7 +6,6 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Switch,
   View,
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -25,6 +24,7 @@ import {
 } from '../../services/storage-service';
 import { useOfflineDownloadStore } from '../../stores/offline-downloads-store';
 import { downloadManager } from '../../services/download-manager';
+import { Switch } from 'react-native-paper';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error

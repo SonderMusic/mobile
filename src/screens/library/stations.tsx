@@ -11,10 +11,11 @@ import { Station } from 'radio-browser-api';
 import { useCurations } from '../../contexts/curations-context';
 import { ArrowDownUp, ArrowUpDown, Check, ChevronLeft, Heart, HeartMinus, List, ListMusic, Play, Search, X } from 'lucide-react-native';
 import { formatCount, formatTags } from '../../utils/format';
-import { useNavigation } from '@react-navigation/native';
 import Blank from '../../components/icons/blank';
+import { LibraryStackParamList } from '../../types';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-function StationsScreen() {
+function StationsScreen({ navigation }: NativeStackScreenProps<LibraryStackParamList, 'Stations'>) {
   const insets = useSafeAreaInsets();
   const {
     theme: { colors },
@@ -24,7 +25,6 @@ function StationsScreen() {
   const { collections, addStationToCollection } = useCurations();
   const { play, currentStation } = useAudioPlayer();
   const { openSaveToSlotMenu } = useCarHomeSlots();
-  const navigation = useNavigation();
 
   const [searchActive, setSearchActive] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');

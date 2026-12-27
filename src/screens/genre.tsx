@@ -5,6 +5,10 @@ import { useAppTheme } from '../contexts/theme-context';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import subsonicService from '../utils/subsonic';
 import {
+  AUDIO_QUALITY_COLORS,
+  getAudioQualityTier,
+} from '../utils/audio-quality';
+import {
   SubsonicAlbum,
   SubsonicArtist,
   SubsonicSong,
@@ -29,7 +33,7 @@ function useGenreScreen({
   const insets = useSafeAreaInsets();
   const { loggedIn, subsonicEnabled } = useSubsonic();
   const [isLoading, setIsLoading] = useState(false);
-  const { playSong, queueNext } = useAudioPlayer();
+  const { playSong, queueNext, currentSongId } = useAudioPlayer();
   const { isStarred, star, unstar } = useLibrary();
   const { openFlyout } = useFlyout();
   const { addSongToPlaylist, playlists } = usePlaylists();
@@ -243,9 +247,9 @@ function useGenreScreen({
           gap: 12,
         },
         coverArt: {
-          width: 64,
-          height: 64,
-          borderRadius: 12,
+          width: 52,
+          height: 52,
+          borderRadius: 2,
         },
       }),
     [colors, insets],
@@ -294,9 +298,9 @@ function useGenreScreen({
                               undefined,
                           }}
                           style={{
-                            width: 64,
-                            height: 64,
-                            borderRadius: 4,
+                            width: 52,
+                            height: 52,
+                            borderRadius: 2,
                             backgroundColor: colors.secondLayerThin,
                           }}
                         />
@@ -304,8 +308,7 @@ function useGenreScreen({
                           <Text
                             style={{
                               color: colors.text,
-                              fontWeight: 'semibold',
-                              fontSize: 16,
+                              fontSize: 15,
                             }}
                           >
                             {item.data.name}
@@ -363,9 +366,9 @@ function useGenreScreen({
                               undefined,
                           }}
                           style={{
-                            width: 64,
-                            height: 64,
-                            borderRadius: 64,
+                            width: 52,
+                            height: 52,
+                            borderRadius: 52,
                             backgroundColor: colors.secondLayerThin,
                           }}
                         />
@@ -373,8 +376,7 @@ function useGenreScreen({
                           <Text
                             style={{
                               color: colors.text,
-                              fontWeight: 'semibold',
-                              fontSize: 16,
+                              fontSize: 15,
                             }}
                           >
                             {item.data.name}
@@ -384,7 +386,11 @@ function useGenreScreen({
                     </Pressable>
                   </View>
                 );
-              case 'song':
+              case 'song': {
+                const isActive = currentSongId === item.data.id;
+                const qualityTier = isActive
+                  ? getAudioQualityTier(item.data)
+                  : null;
                 return (
                   <Pressable
                     onLongPress={() => openSongMenu(item.data, 0)}
@@ -402,9 +408,12 @@ function useGenreScreen({
                     <View style={{ flexDirection: 'column', gap: 4 }}>
                       <Text
                         style={{
-                          color: colors.text,
-                          fontWeight: 'semibold',
-                          fontSize: 16,
+                          color: qualityTier
+                            ? AUDIO_QUALITY_COLORS[qualityTier]
+                            : isActive
+                              ? colors.primary
+                              : colors.text,
+                          fontSize: 15,
                         }}
                       >
                         {item.data.title}
@@ -418,8 +427,9 @@ function useGenreScreen({
                     </View>
                   </Pressable>
                 );
+              }
             }
-          }, [colors.secondLayerThin, colors.secondLayerThinActive, colors.text, colors.textMuted, navigation, playSong, subsonicResults]);
+          }, [colors.secondLayerThin, colors.secondLayerThinActive, colors.primary, colors.text, colors.textMuted, currentSongId, navigation, playSong, subsonicResults]);
   return (
     <View style={styles.container}>
       <View style={styles.header}>

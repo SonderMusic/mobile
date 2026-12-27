@@ -9,7 +9,6 @@ import subsonicService from '../../utils/subsonic';
 import { FlyoutTrigger, useFlyout } from '../../components/flyout-menu';
 import { usePlaylists } from '../../contexts/playlists-context';
 import { SubsonicSong } from '../../types/subsonic';
-import { useNavigation } from '@react-navigation/native';
 import {
   ArrowDownUp,
   ArrowUpDown,
@@ -27,14 +26,21 @@ import {
   X,
 } from 'lucide-react-native';
 import { formatCount } from '../../utils/format';
+import {
+  AUDIO_QUALITY_COLORS,
+  getAudioQualityTier,
+} from '../../utils/audio-quality';
 import Blank from '../../components/icons/blank';
 import { DownloadButton } from '../../components/download-button';
 import { useOfflineDownloadStore } from '../../stores/offline-downloads-store';
 import { downloadManager } from '../../services/download-manager';
 import { toLocalImageUri } from '../../utils/offline-paths';
 import TouchableScale from '../../components/touchable-scale';
+import { LibraryStackParamList } from '../../types';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { getFontFamily } from '../../utils/fonts';
 
-function TracksScreen() {
+function TracksScreen({ navigation }: NativeStackScreenProps<LibraryStackParamList, 'Tracks'>) {
   const insets = useSafeAreaInsets();
   const {
     theme: { colors },
@@ -43,7 +49,6 @@ function TracksScreen() {
   const { starred, loading, error, refreshStarred, star, unstar, isStarred } =
     useLibrary();
   const { playlists, addSongToPlaylist, createPlaylist } = usePlaylists();
-  const navigation = useNavigation();
   const downloadedSongs = useOfflineDownloadStore(state => state.songs);
   const { playSong, currentSongId, queueNext, shufflePlay } = useAudioPlayer();
 
@@ -182,24 +187,26 @@ function TracksScreen() {
         headerRow: {
           alignItems: 'center',
           flexDirection: 'row',
-          marginBottom: 4,
+          marginBottom: 12,
           paddingHorizontal: 16,
         },
         backButton: {
           padding: 8,
           borderRadius: 64,
           marginRight: 8,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
           borderWidth: 1,
+          borderColor: "#555555",
+          backgroundColor: "transparent"
+        },
+        headerActions: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          borderWidth: 1,
+          borderColor: colors.line,
+          borderRadius: 50,
         },
         headerButton: {
-          padding: 8,
-          borderRadius: 64,
-          marginLeft: 8,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
-          borderWidth: 1,
+          padding: 10
         },
         metaText: {
           color: colors.textMuted,
@@ -211,6 +218,7 @@ function TracksScreen() {
           fontWeight: '300',
           color: colors.text,
           flexShrink: 1,
+          fontFamily: getFontFamily(700, 'normal', 'instrumentSans')
         },
         listContent: {
           paddingBottom: insets.bottom + 140,
@@ -294,7 +302,7 @@ function TracksScreen() {
         actionsRow: {
           flexDirection: 'row',
           gap: 12,
-          marginTop: 14,
+          marginBottom: 12,
           width: '100%',
         },
         actionButton: {
@@ -305,14 +313,12 @@ function TracksScreen() {
           justifyContent: 'center',
           flexDirection: 'row',
           gap: 8,
-          borderColor: colors.faint,
           borderWidth: 1,
+          borderColor: "#555555",
+          backgroundColor: "transparent"
         },
         playButton: {
-          backgroundColor: '#16a34a',
-        },
-        shuffleButton: {
-          backgroundColor: colors.secondLayerThin,
+          backgroundColor: colors.text,
         },
         favouritesButton: {
           borderRadius: 999,
@@ -328,7 +334,7 @@ function TracksScreen() {
           backgroundColor: colors.secondLayerThin,
         },
         playButtonText: {
-          color: '#FFFFFF',
+          color: colors.background,
           fontSize: 14,
           fontWeight: '700',
         },
@@ -344,7 +350,6 @@ function TracksScreen() {
           backgroundColor: colors.secondLayerThin,
           color: colors.text,
           paddingHorizontal: 12,
-          paddingVertical: 8,
           flex: 1,
         },
         searchRow: {
@@ -353,8 +358,7 @@ function TracksScreen() {
           flexDirection: 'row',
           alignItems: 'center',
           gap: 8,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
+          borderColor: "#555555",
           borderWidth: 1,
           borderRadius: 64,
           paddingHorizontal: 12,
@@ -521,6 +525,7 @@ function TracksScreen() {
 
   const renderItem = useCallback(({item, index}: any) => {
           const isActive = currentSongId === item.id;
+          const qualityTier = isActive ? getAudioQualityTier(item) : null;
           const downloadedSong = downloadedSongs[item.id];
           const coverUri = (downloadedSong?.status === 'completed' && downloadedSong.artworkPath)
             ? toLocalImageUri(downloadedSong.artworkPath)
@@ -544,7 +549,11 @@ function TracksScreen() {
               <View style={styles.textWrap}>
                 <Text
                   numberOfLines={1}
-                  style={[styles.trackTitle, isActive && styles.activeTitle]}
+                  style={[
+                    styles.trackTitle,
+                    isActive && styles.activeTitle,
+                    qualityTier && { color: AUDIO_QUALITY_COLORS[qualityTier] },
+                  ]}
                 >
                   {item.title}
                 </Text>
@@ -593,21 +602,23 @@ function TracksScreen() {
           <>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
               <Text numberOfLines={1} style={styles.title}>
-                Tracks
+                tracks
               </Text>
               <Text style={styles.metaText}>
                 {formatCount(tracks.length, 'tracks')}
               </Text>
             </View>
-            <Pressable onPress={openSortMenu} style={styles.headerButton}>
-              <ArrowUpDown size={20} color={colors.text} />
-            </Pressable>
-            <Pressable
-              onPress={() => setSearchActive(true)}
-              style={styles.headerButton}
-            >
-              <Search size={20} color={colors.text} />
-            </Pressable>
+              <View style={styles.headerActions}>
+                <Pressable onPress={openSortMenu} style={styles.headerButton}>
+                  <ArrowUpDown size={20} color={colors.text} />
+                </Pressable>
+                <Pressable
+                  onPress={() => setSearchActive(true)}
+                  style={styles.headerButton}
+                >
+                  <Search size={20} color={colors.text} />
+                </Pressable>
+            </View>
           </>
         )}
       </View>
@@ -627,22 +638,26 @@ function TracksScreen() {
                 onPress={() => playSong(tracks, 0)}
                 style={[styles.actionButton, styles.playButton]}
               >
-                <Play size={16} color={'#FFFFFF'} fill={'#FFFFFF'} />
-                <Text style={styles.playButtonText}>Play</Text>
+                <Play size={20} color={colors.background} fill={colors.background} strokeWidth={0.1} />
+                <Text style={styles.playButtonText}>play</Text>
               </TouchableScale>
               <TouchableScale
                 onPress={playShuffled}
-                style={[styles.actionButton, styles.shuffleButton]}
+                style={styles.actionButton}
               >
                 <Shuffle size={16} color={colors.text} />
-                <Text style={styles.shuffleButtonText}>Shuffle</Text>
+                <Text style={styles.shuffleButtonText}>shuffle</Text>
               </TouchableScale>
               <DownloadButton
                 listId="liked-songs"
                 listType="liked-songs"
                 listName="Liked Songs"
                 songs={starred?.song ?? []}
-                style={{ paddingHorizontal: 16 }}
+                style={{
+                  borderWidth: 1,
+                  borderColor: "#555555",
+                  backgroundColor: "transparent"
+                }}
               />
             </View>
           </View>

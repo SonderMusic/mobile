@@ -1,13 +1,14 @@
 import { StyleSheet, View } from 'react-native';
 import Text from '../../components/text';
-import Logo from '../../components/icons/logo';
 import { useMemo } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '../../contexts/theme-context';
 import TouchableScale from '../../components/touchable-scale';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SetupStackParamList } from '../../types';
-import AuroraBackground from '../../components/aurora-background';
+import SonderPatternAnimated from '../../components/SonderPatternAnimated';
+import { getFontFamily } from '../../utils/fonts';
+import Wordmark from '../../components/wordmark';
 
 type Props = NativeStackScreenProps<SetupStackParamList, 'Welcome'>;
 
@@ -24,9 +25,8 @@ function WelcomeScreen({ navigation }: Props) {
           flex: 1,
           padding: 32,
           position: 'static',
-          justifyContent: 'flex-start',
-          alignItems: 'flex-start',
-          paddingTop: insets.top + 16
+          justifyContent: 'center',
+          alignItems: 'flex-start'
         },
         nextButtonContainer: {
           boxShadow: 'inset 0 1px 0 #97979F0A',
@@ -47,10 +47,11 @@ function WelcomeScreen({ navigation }: Props) {
           gap: 4,
         },
         nextButtonText: {
-          color: '#FFFFFF',
+          color: colors.background,
           fontSize: 16,
           textAlign: 'center',
           width: '100%',
+          fontFamily: getFontFamily(700, 'normal')
         },
       }),
     [insets, colors],
@@ -58,18 +59,18 @@ function WelcomeScreen({ navigation }: Props) {
 
   return (
     <View style={styles.container}>
-      <AuroraBackground style={StyleSheet.absoluteFill} />
-      <Logo size={50} fill={colors.text} />
-      <Text style={{ color: colors.text, fontSize: 20, fontWeight: '100' }}>
-        Welcome to a better listening experience
+      <SonderPatternAnimated color={colors.text} opacity={0.05} tileWidth={160} />
+      <Text style={{ color: colors.text, fontSize: 20, fontFamily: getFontFamily(500, 'normal') }}>
+        welcome to
       </Text>
+      <Wordmark color={colors.text} />
       <TouchableScale
         style={styles.nextButton}
         onPress={() => {
           navigation.navigate('SelectCountry');
         }}
       >
-        <Text style={styles.nextButtonText}>Let's Start</Text>
+        <Text style={styles.nextButtonText}>let's start</Text>
       </TouchableScale>
     </View>
   );

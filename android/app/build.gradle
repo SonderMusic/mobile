@@ -78,15 +78,15 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace "dev.dablulite.sway"
+    namespace "dev.dablulite.sonder"
     defaultConfig {
-        applicationId "dev.dablulite.sway"
+        applicationId "dev.dablulite.sonder"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0"
         manifestPlaceholders = [
-            appAuthRedirectScheme: "sway-auth"
+            appAuthRedirectScheme: "sonder-auth"
         ]
         ndk {
             abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
@@ -127,7 +127,17 @@ dependencies {
     implementation("com.facebook.react:react-android")
     implementation("androidx.core:core-splashscreen:1.0.1")
 
-    implementation("com.google.android.gms:play-services-cast-framework:+")
+    // Pinned to 21.5.0 to avoid Kotlin metadata incompatibility
+    // (23.0.0+ requires Kotlin 2.4.0, but project uses Kotlin 2.2.0)
+    implementation("com.google.android.gms:play-services-cast-framework:21.5.0")
+
+    // Animated station favicons. Fresco only registers its animated GIF and
+    // WebP decoders when these artifacts are on the classpath; React Native
+    // already requests every image with autoPlayAnimations enabled, so no
+    // JavaScript changes are needed. The version must match the Fresco that
+    // react-native bundles (node_modules/react-native/gradle/libs.versions.toml).
+    implementation("com.facebook.fresco:animated-gif:3.7.0")
+    implementation("com.facebook.fresco:animated-webp:3.7.0")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

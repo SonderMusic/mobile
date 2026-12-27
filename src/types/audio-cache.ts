@@ -5,6 +5,9 @@ export type { SubsonicSong } from './subsonic';
 
 export interface CacheMetadata {
   songId: string;
+  cacheKey?: string;
+  accountKey?: string;
+  profileId?: string;
   title: string;
   artist: string;
   album: string;
@@ -32,6 +35,7 @@ export interface CacheChunk {
 
 export interface CacheProgress {
   songId: string;
+  cacheKey?: string;
   progress: number; // 0-1
   bytesCached: number;
   totalBytes: number;
@@ -120,9 +124,10 @@ export interface AudioCacheActions {
   getCachedSongs: () => SubsonicSong[];
   isSongFullyCached: (songId: string) => boolean;
   getCachedSongIds: () => string[];
+  getCachedCacheKeys: () => string[];
   
   // Eviction
-  evictLeastRecentlyUsed: (bytesNeeded: number) => Promise<string[]>;
+  evictLeastRecentlyUsed: (bytesNeeded: number) => Promise<CacheEvictionResult>;
   evictSong: (songId: string) => Promise<boolean>;
 }
 

@@ -1,6 +1,8 @@
+import { AppState, Platform, type NativeEventSubscription } from 'react-native';
 import {
   SubsonicCredentials,
   SubsonicCommandResult,
+  SubsonicServerInfo,
   SubsonicConfig,
   DEFAULT_SUBSONIC_CONFIG,
   SubsonicError,
@@ -9,6 +11,15 @@ import {
   SubsonicSearchCommand,
   SubsonicSearchResult,
 } from '../types/subsonic';
+import {
+  createTranscodingProfileId,
+  isLowTranscodingBitrate,
+  isTranscodingFormat,
+  ORIGINAL_TRANSCODING_PROFILE_ID,
+  type TranscodingDiscovery,
+  type TranscodingFormat,
+  type TranscodingProfile,
+} from '../types/transcoding';
 import crypto from 'react-native-quick-crypto';
 import { deleteItem, getItem, setItem, STORES } from '../utils/storage';
 import { getAccountKey } from '../utils/offline-paths';
@@ -45,6 +56,24 @@ export function md5(input: string): string {
   return crypto.createHash('md5').update(input).digest('hex');
 }
 
+const NAVIDROME_REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000;
+
+function getServerInfo(response: Record<string, unknown>): SubsonicServerInfo {
+  const type = typeof response.type === 'string' ? response.type.toLowerCase() : '';
+  return {
+    type: type === 'navidrome' ? 'navidrome' : 'generic',
+    serverVersion:
+      typeof response.serverVersion === 'string'
+        ? response.serverVersion
+        : undefined,
+  };
+}
+
+function parseNavidromeToken(value: string | null): string | null {
+  if (!value) return null;
+  return value.replace(/^Bearer\s+/i, '').trim() || null;
+}
+
 export class SubsonicService implements ISubsonicService {
   private credentialsChangedCallbacks = new Set<
     (status: { configured: boolean; username?: string }) => void
@@ -58,6 +87,11 @@ export class SubsonicService implements ISubsonicService {
   private credentials: SubsonicCredentials | null = null;
   private config: SubsonicConfig;
   private registeredWindows: Set<number> = new Set();
+  private navidromeRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  private appStateSubscription: NativeEventSubscription;
+  private transcodingDiscoveries = new Map<string, TranscodingDiscovery>();
+  private transcodingCallbacks = new Set<(info: TranscodingDiscovery) => void>();
+  private transcodingDiscoveryPromises = new Map<string, Promise<TranscodingDiscovery>>();
 
   constructor() {
     this.config = DEFAULT_SUBSONIC_CONFIG;
@@ -74,6 +108,12 @@ export class SubsonicService implements ISubsonicService {
         deleteItem(STORES.SUBSONIC_SERVICE, key);
       },
     };
+
+    this.appStateSubscription = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        this.refreshNavidromeTokenIfNeeded();
+      }
+    });
 
     // Load credentials from store
     this.loadCredentials();
@@ -98,6 +138,22 @@ export class SubsonicService implements ISubsonicService {
           serverUrl: creds.serverUrl as string,
           hashedPassword: decryptedPassword as string,
           passwordSalt: decryptedSalt as string,
+          serverInfo:
+            creds.serverInfo && typeof creds.serverInfo === 'object'
+              ? (creds.serverInfo as SubsonicServerInfo)
+              : undefined,
+          navidromeToken:
+            typeof creds.navidromeToken === 'string'
+              ? creds.navidromeToken
+              : undefined,
+          navidromeClientId:
+            typeof creds.navidromeClientId === 'string'
+              ? creds.navidromeClientId
+              : undefined,
+          navidromeTokenRefreshedAt:
+            typeof creds.navidromeTokenRefreshedAt === 'number'
+              ? creds.navidromeTokenRefreshedAt
+              : undefined,
         };
       }
     } catch (error) {
@@ -107,10 +163,14 @@ export class SubsonicService implements ISubsonicService {
       if (this.credentials) {
         const accountKey = getAccountKey(this.credentials.serverUrl, this.credentials.username);
         useOfflineDownloadStore.getState().initializeForAccount(accountKey);
+        this.startNavidromeTokenRefresh();
       } else {
         useOfflineDownloadStore.getState().initializeForAccount(null);
       }
       this.emitCredentialsChanged();
+      if (this.credentials && !this.credentials.serverInfo) {
+        this.ping().catch(() => undefined);
+      }
     }
   }
 
@@ -134,6 +194,10 @@ export class SubsonicService implements ISubsonicService {
         serverUrl: this.credentials.serverUrl,
         hashedPassword: encryptedPassword,
         passwordSalt: encryptedSalt,
+        serverInfo: this.credentials.serverInfo,
+        navidromeToken: this.credentials.navidromeToken,
+        navidromeClientId: this.credentials.navidromeClientId,
+        navidromeTokenRefreshedAt: this.credentials.navidromeTokenRefreshedAt,
       });
       const accountKey = getAccountKey(this.credentials.serverUrl, this.credentials.username);
       useOfflineDownloadStore.getState().initializeForAccount(accountKey);
@@ -181,21 +245,25 @@ export class SubsonicService implements ISubsonicService {
 
       const response = await fetchJsonChecked(apiUrl);
       const res = await response.json();
-      const subsonicResponse = res['subsonic-response'];
+      const subsonicResponse = res?.['subsonic-response'];
 
-      if (subsonicResponse.status !== 'ok') {
+      if (subsonicResponse?.status !== 'ok') {
         throw new SubsonicError('Ping failed', 'API_ERROR');
       }
 
-      // Store credentials
       this.credentials = {
         username,
         serverUrl: normalizedUrl,
         hashedPassword,
         passwordSalt: salt,
+        serverInfo: getServerInfo(subsonicResponse),
       };
 
       await this.saveCredentials();
+      this.startNavidromeTokenRefresh();
+      if (this.credentials.serverInfo?.type === 'navidrome') {
+        await this.loginToNavidrome(password);
+      }
       this.emitCredentialsChanged();
 
       return {
@@ -218,6 +286,25 @@ export class SubsonicService implements ISubsonicService {
     }
   }
 
+  getAvatar(): string | null {
+    if (!this.credentials) {
+      return null
+    }
+
+    const { serverUrl, username, hashedPassword, passwordSalt } = this.credentials
+
+    const params = new URLSearchParams({
+      u: username,
+      t: hashedPassword,
+      s: passwordSalt,
+      c: this.config.clientName,
+      v: this.config.apiVersion,
+      username
+    })
+
+    return `${serverUrl}/rest/getAvatar?${params.toString()}`
+  }
+
   /**
    * Clear stored credentials
    */
@@ -231,6 +318,7 @@ export class SubsonicService implements ISubsonicService {
     }
 
     this.credentials = null;
+    this.stopNavidromeTokenRefresh();
     try {
       await this.saveCredentials();
       useOfflineDownloadStore.getState().initializeForAccount(null);
@@ -259,6 +347,16 @@ export class SubsonicService implements ISubsonicService {
   /**
    * Get credentials status
    */
+  getServerInfo(): SubsonicServerInfo | null {
+    return this.credentials?.serverInfo ?? null;
+  }
+
+  getNavidromeToken(): string | null {
+    return this.credentials?.serverInfo?.type === 'navidrome'
+      ? this.credentials.navidromeToken ?? null
+      : null;
+  }
+
   async getCredentialsStatus(): Promise<{
     configured: boolean;
     username?: string;
@@ -271,6 +369,469 @@ export class SubsonicService implements ISubsonicService {
       configured: true,
       username: this.credentials.username,
     };
+  }
+
+  async refreshNavidromeToken(): Promise<boolean> {
+    const credentials = this.credentials;
+    if (
+      !credentials ||
+      credentials.serverInfo?.type !== 'navidrome' ||
+      !credentials.navidromeToken ||
+      !credentials.navidromeClientId
+    ) {
+      return false;
+    }
+
+    try {
+      const response = await fetch(
+        `${credentials.serverUrl}/api/keepalive/keepalive`,
+        {
+          headers: {
+            'x-nd-authorization': `Bearer ${credentials.navidromeToken}`,
+            'x-nd-client-unique-id': credentials.navidromeClientId,
+          },
+        },
+      );
+      if (!response.ok) return false;
+
+      const rotatedToken = parseNavidromeToken(
+        response.headers.get('x-nd-authorization'),
+      );
+      if (rotatedToken) credentials.navidromeToken = rotatedToken;
+      credentials.navidromeTokenRefreshedAt = Date.now();
+      await this.saveCredentials();
+      return true;
+    } catch (error) {
+      console.warn('Navidrome token refresh failed:', error);
+      return false;
+    }
+  }
+
+  private async loginToNavidrome(password: string): Promise<void> {
+    const credentials = this.credentials;
+    if (!credentials || credentials.serverInfo?.type !== 'navidrome') return;
+
+    try {
+      const response = await fetch(`${credentials.serverUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: credentials.username, password }),
+      });
+      if (!response.ok) return;
+
+      const payload = await response.json();
+      if (
+        typeof payload?.token !== 'string' ||
+        typeof payload?.id !== 'string'
+      ) {
+        return;
+      }
+
+      credentials.navidromeToken = payload.token;
+      credentials.navidromeClientId = payload.id;
+      credentials.navidromeTokenRefreshedAt = Date.now();
+      await this.saveCredentials();
+    } catch (error) {
+      console.warn('Navidrome token login failed:', error);
+    }
+  }
+
+  private startNavidromeTokenRefresh(): void {
+    this.stopNavidromeTokenRefresh();
+    if (this.credentials?.serverInfo?.type !== 'navidrome') return;
+
+    this.navidromeRefreshTimer = setInterval(
+      () => this.refreshNavidromeTokenIfNeeded(),
+      NAVIDROME_REFRESH_INTERVAL_MS,
+    );
+    this.refreshNavidromeTokenIfNeeded();
+  }
+
+  private stopNavidromeTokenRefresh(): void {
+    if (this.navidromeRefreshTimer) {
+      clearInterval(this.navidromeRefreshTimer);
+      this.navidromeRefreshTimer = null;
+    }
+  }
+
+  private refreshNavidromeTokenIfNeeded(): void {
+    if (AppState.currentState !== 'active') return;
+    const refreshedAt = this.credentials?.navidromeTokenRefreshedAt ?? 0;
+    if (Date.now() - refreshedAt >= NAVIDROME_REFRESH_INTERVAL_MS) {
+      this.refreshNavidromeToken().catch(() => undefined);
+    }
+  }
+
+  getTranscodingInfo(): TranscodingDiscovery {
+    const accountKey = this.getAccountKey();
+    if (!accountKey) {
+      return { status: 'unavailable', profiles: [], reason: 'request-failed' };
+    }
+    const cached =
+      this.transcodingDiscoveries.get(accountKey) ??
+      getItem<TranscodingDiscovery>(
+        STORES.SUBSONIC_SERVICE,
+        `transcoding:${accountKey}`,
+      );
+    return cached ?? { status: 'checking', profiles: [] };
+  }
+
+  getSelectedTranscodingProfile(): TranscodingProfile | null {
+    const accountKey = this.getAccountKey();
+    if (!accountKey) return null;
+    const selectedId = getItem<string>(
+      STORES.SUBSONIC_SERVICE,
+      `transcoding-selection:${accountKey}`,
+    );
+    if (!selectedId || selectedId === ORIGINAL_TRANSCODING_PROFILE_ID) return null;
+    return this.resolveSelectableTranscodingProfile(
+      selectedId,
+      this.getTranscodingInfo().profiles,
+    );
+  }
+
+  private resolveSelectableTranscodingProfile(
+    profileId: string,
+    discoveredProfiles: TranscodingProfile[],
+  ): TranscodingProfile | null {
+    const discovered = discoveredProfiles.find(profile => profile.id === profileId);
+    if (discovered) return discovered;
+
+    const match = /^(opus|mp3|aac|ogg):(\d+)$/.exec(profileId);
+    if (!match) return null;
+    const format = match[1] as Exclude<TranscodingFormat, 'flac16'>;
+    const rateKbps = Number(match[2]);
+    if (
+      !isLowTranscodingBitrate(rateKbps) ||
+      !discoveredProfiles.some(profile => profile.format === format)
+    ) {
+      return null;
+    }
+    return {
+      id: profileId,
+      format,
+      rateKbps,
+      serverDefault: false,
+    };
+  }
+
+  getSelectedTranscodingProfileId(): string {
+    return this.getSelectedTranscodingProfile()?.id ?? ORIGINAL_TRANSCODING_PROFILE_ID;
+  }
+
+  getTranscodingCacheKey(songId: string): string {
+    const accountKey = this.getAccountKey() ?? 'unconfigured';
+    return JSON.stringify([
+      accountKey,
+      songId,
+      this.getSelectedTranscodingProfileId(),
+    ]);
+  }
+
+  setSelectedTranscodingProfile(profileId: string): boolean {
+    const accountKey = this.getAccountKey();
+    if (!accountKey) return false;
+    if (
+      profileId !== ORIGINAL_TRANSCODING_PROFILE_ID &&
+      !this.resolveSelectableTranscodingProfile(
+        profileId,
+        this.getTranscodingInfo().profiles,
+      )
+    ) {
+      return false;
+    }
+    setItem(
+      STORES.SUBSONIC_SERVICE,
+      `transcoding-selection:${accountKey}`,
+      profileId,
+    );
+    const info = this.getTranscodingInfo();
+    this.transcodingCallbacks.forEach(callback => callback(info));
+    return true;
+  }
+
+  onTranscodingChanged(callback: (info: TranscodingDiscovery) => void): () => void {
+    this.transcodingCallbacks.add(callback);
+    callback(this.getTranscodingInfo());
+    return () => this.transcodingCallbacks.delete(callback);
+  }
+
+  async discoverTranscoding(refresh = false): Promise<TranscodingDiscovery> {
+    const credentials = this.credentials;
+    const accountKey = this.getAccountKey();
+    if (!credentials || !accountKey) {
+      return { status: 'unavailable', profiles: [], reason: 'request-failed' };
+    }
+
+    const pending = this.transcodingDiscoveryPromises.get(accountKey);
+    if (pending) return pending;
+
+    const current = this.getTranscodingInfo();
+    if (!refresh && (current.status === 'ready' || current.status === 'none')) {
+      return current;
+    }
+
+    this.publishTranscodingInfo(accountKey, { status: 'checking', profiles: [] });
+    const discovery = this.discoverTranscodingForCurrentAccount()
+      .catch((): TranscodingDiscovery => ({
+        status: 'unavailable',
+        profiles: [],
+        reason: 'request-failed',
+      }))
+      .then(info => {
+        this.publishTranscodingInfo(accountKey, {
+          ...info,
+          discoveredAt: Date.now(),
+        });
+        this.reconcileSelectedTranscodingProfile(accountKey, info.profiles);
+        return info;
+      })
+      .finally(() => this.transcodingDiscoveryPromises.delete(accountKey));
+    this.transcodingDiscoveryPromises.set(accountKey, discovery);
+    return discovery;
+  }
+
+  private publishTranscodingInfo(
+    accountKey: string,
+    info: TranscodingDiscovery,
+  ): void {
+    this.transcodingDiscoveries.set(accountKey, info);
+    setItem(STORES.SUBSONIC_SERVICE, `transcoding:${accountKey}`, info);
+    this.transcodingCallbacks.forEach(callback => callback(info));
+  }
+
+  private reconcileSelectedTranscodingProfile(
+    accountKey: string,
+    profiles: TranscodingProfile[],
+  ): void {
+    const key = `transcoding-selection:${accountKey}`;
+    const selectedId = getItem<string>(STORES.SUBSONIC_SERVICE, key);
+    if (
+      selectedId &&
+      selectedId !== ORIGINAL_TRANSCODING_PROFILE_ID &&
+      !this.resolveSelectableTranscodingProfile(selectedId, profiles)
+    ) {
+      setItem(STORES.SUBSONIC_SERVICE, key, ORIGINAL_TRANSCODING_PROFILE_ID);
+    }
+  }
+
+  private async discoverTranscodingForCurrentAccount(): Promise<TranscodingDiscovery> {
+    if (
+      this.credentials?.serverInfo?.type === 'navidrome' &&
+      this.credentials.navidromeToken &&
+      this.credentials.navidromeClientId
+    ) {
+      const profiles = await this.discoverNavidromeProfiles();
+      return {
+        status: profiles.length ? 'ready' : 'none',
+        profiles,
+        source: 'navidrome',
+      };
+    }
+
+    return this.discoverOpenSubsonicProfiles();
+  }
+
+  private async discoverNavidromeProfiles(): Promise<TranscodingProfile[]> {
+    const credentials = this.credentials;
+    if (!credentials?.navidromeToken || !credentials.navidromeClientId) return [];
+
+    const response = await fetch(`${credentials.serverUrl}/api/transcoding`, {
+      headers: {
+        'x-nd-authorization': `Bearer ${credentials.navidromeToken}`,
+        'x-nd-client-unique-id': credentials.navidromeClientId,
+      },
+    });
+    if (!response.ok) throw new Error(`Navidrome transcoding HTTP ${response.status}`);
+
+    const rotatedToken = parseNavidromeToken(
+      response.headers.get('x-nd-authorization'),
+    );
+    if (rotatedToken) {
+      credentials.navidromeToken = rotatedToken;
+      credentials.navidromeTokenRefreshedAt = Date.now();
+      await this.saveCredentials();
+    }
+
+    const payload = await response.json();
+    const rows = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload?.data)
+        ? payload.data
+        : null;
+    if (!rows) throw new Error('Unexpected Navidrome transcoding response.');
+    const profiles = new Map<string, TranscodingProfile>();
+    for (const row of rows) {
+      if (!row || !isTranscodingFormat(row.targetFormat)) continue;
+      const rawRate = Number(row.defaultBitRate);
+      const rateKbps = Number.isFinite(rawRate) && rawRate > 0 ? rawRate : undefined;
+      const profile: TranscodingProfile = {
+        id: createTranscodingProfileId(row.targetFormat, rateKbps),
+        format: row.targetFormat,
+        rateKbps,
+        serverDefault: row.serverDefault === true || row.isDefault === true || row.default === true,
+      };
+      profiles.set(profile.id, profile);
+    }
+    return [...profiles.values()];
+  }
+
+  private async discoverOpenSubsonicProfiles(): Promise<TranscodingDiscovery> {
+    const credentials = this.credentials;
+    if (!credentials) {
+      return { status: 'unavailable', profiles: [], reason: 'request-failed' };
+    }
+
+    const extensionParams = new URLSearchParams({
+      u: credentials.username,
+      t: credentials.hashedPassword,
+      s: credentials.passwordSalt,
+      c: this.config.clientName,
+      v: this.config.apiVersion,
+      f: 'json',
+    });
+    const extensionResponse = await fetch(
+      `${credentials.serverUrl}/rest/getOpenSubsonicExtensions?${extensionParams.toString()}`,
+    );
+    if (!extensionResponse.ok) {
+      return { status: 'unavailable', profiles: [], reason: 'request-failed' };
+    }
+    const extensionPayload = await extensionResponse.json();
+    const root = extensionPayload?.['subsonic-response'];
+    if (root?.status !== 'ok') {
+      return { status: 'unavailable', profiles: [], reason: 'request-failed' };
+    }
+    const extensions = Array.isArray(root?.openSubsonicExtensions?.extension)
+      ? root.openSubsonicExtensions.extension
+      : Array.isArray(root?.extension)
+        ? root.extension
+        : [];
+    if (!extensions.some((extension: any) => extension?.name === 'transcoding')) {
+      return {
+        status: 'unavailable',
+        profiles: [],
+        source: 'opensubsonic',
+        reason: 'unsupported',
+      };
+    }
+
+    const sampleSongs = await this.getRandomSongs(1);
+    const sample = sampleSongs[0];
+    if (!sample?.id) {
+      return {
+        status: 'unavailable',
+        profiles: [],
+        source: 'opensubsonic',
+        reason: 'no-sample',
+      };
+    }
+
+    const formats: TranscodingFormat[] = ['opus', 'mp3', 'aac', 'ogg', 'flac16'];
+    const profiles: TranscodingProfile[] = [];
+    let successfulProbeCount = 0;
+    for (const format of formats) {
+      let decision: any | null;
+      try {
+        decision = await this.probeTranscodeDecision(sample.id, [format]);
+        successfulProbeCount++;
+      } catch {
+        continue;
+      }
+      if (
+        decision?.canTranscode !== true ||
+        String(decision?.transcodeStream?.container ?? '').toLowerCase() !== format
+      ) {
+        continue;
+      }
+      const rawBitrate = Number(decision.transcodeStream?.audioBitrate);
+      const rateKbps = Number.isFinite(rawBitrate) && rawBitrate > 0
+        ? Math.max(1, Math.round(rawBitrate > 1000 ? rawBitrate / 1000 : rawBitrate))
+        : undefined;
+      profiles.push({
+        id: createTranscodingProfileId(format, rateKbps),
+        format,
+        rateKbps,
+        serverDefault: false,
+      });
+    }
+
+    let baseline: any | null = null;
+    try {
+      baseline = await this.probeTranscodeDecision(sample.id, formats);
+      successfulProbeCount++;
+    } catch {}
+    if (!successfulProbeCount) {
+      return {
+        status: 'unavailable',
+        profiles: [],
+        source: 'opensubsonic',
+        reason: 'request-failed',
+      };
+    }
+    const baselineFormat = String(
+      baseline?.transcodeStream?.container ?? '',
+    ).toLowerCase();
+    const baselineBitrate = Number(baseline?.transcodeStream?.audioBitrate);
+    const baselineRateKbps = Number.isFinite(baselineBitrate) && baselineBitrate > 0
+      ? Math.max(1, Math.round(baselineBitrate > 1000 ? baselineBitrate / 1000 : baselineBitrate))
+      : undefined;
+    const defaultProfile = profiles.find(profile =>
+      profile.format === baselineFormat &&
+      (baselineRateKbps === undefined || profile.rateKbps === baselineRateKbps),
+    );
+    if (defaultProfile) defaultProfile.serverDefault = true;
+
+    return {
+      status: profiles.length ? 'ready' : 'none',
+      profiles,
+      source: 'opensubsonic',
+    };
+  }
+
+  private async probeTranscodeDecision(
+    songId: string,
+    formats: TranscodingFormat[],
+  ): Promise<any | null> {
+    const credentials = this.credentials;
+    if (!credentials) return null;
+    const params = new URLSearchParams({
+      u: credentials.username,
+      t: credentials.hashedPassword,
+      s: credentials.passwordSalt,
+      c: this.config.clientName,
+      v: this.config.apiVersion,
+      f: 'json',
+      mediaId: songId,
+      mediaType: 'song',
+    });
+    const transcodingProfiles = formats.map(format => ({
+      container: format,
+      audioCodec: format === 'flac16' ? 'flac' : format,
+      protocol: 'http',
+      maxAudioChannels: 2,
+    }));
+    const response = await fetch(
+      `${credentials.serverUrl}/rest/getTranscodeDecision?${params.toString()}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: this.config.clientName,
+          platform: Platform.OS,
+          transcodingProfiles,
+        }),
+      },
+    );
+    if (!response.ok) {
+      throw new Error(`getTranscodeDecision HTTP ${response.status}`);
+    }
+    const payload = await response.json();
+    const root = payload?.['subsonic-response'];
+    const decision = root?.transcodeDecision;
+    if (root?.status !== 'ok' || !decision || typeof decision !== 'object') {
+      throw new Error('Invalid getTranscodeDecision response.');
+    }
+    return decision;
   }
 
   async getNewlyAddedAlbums(
@@ -370,6 +931,9 @@ export class SubsonicService implements ISubsonicService {
       if (subsonicResponse.status !== 'ok') {
         throw new SubsonicError('Ping failed', 'API_ERROR');
       }
+      this.credentials.serverInfo = getServerInfo(subsonicResponse);
+      await this.saveCredentials();
+      this.startNavidromeTokenRefresh();
 
       return {
         success: true,
@@ -554,7 +1118,7 @@ export class SubsonicService implements ISubsonicService {
   /**
    * Generate a stream URL for a song
    */
-  generateStreamUrl(songId: string): string | null {
+  generateStreamUrl(songId: string, profile?: TranscodingProfile | null): string | null {
     if (!this.credentials) {
       return null;
     }
@@ -574,10 +1138,65 @@ export class SubsonicService implements ISubsonicService {
       c: this.config.clientName,
       v: this.config.apiVersion,
       id: songId,
-      format: 'raw',
+      format:
+        profile && profile.id !== ORIGINAL_TRANSCODING_PROFILE_ID
+          ? profile.format
+          : 'raw',
     });
+    if (
+      profile &&
+      profile.id !== ORIGINAL_TRANSCODING_PROFILE_ID &&
+      profile.rateKbps &&
+      profile.rateKbps > 0
+    ) {
+      params.set('maxBitRate', String(profile.rateKbps));
+    }
 
     return `${serverUrl}/rest/stream?${params.toString()}`;
+  }
+
+  async validateTranscodingStream(
+    songId: string,
+    profile: TranscodingProfile,
+  ): Promise<{ valid: boolean; message?: string }> {
+    const streamUrl = this.generateStreamUrl(songId, profile);
+    if (!streamUrl) return { valid: false, message: 'No authenticated stream URL.' };
+
+    try {
+      const response = await fetch(streamUrl, {
+        headers: { Range: 'bytes=0-0' },
+      });
+      const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+      const validStatus = response.status === 200 || response.status === 206;
+      const expectedTypes: Record<TranscodingFormat, string[]> = {
+        opus: ['audio/ogg', 'audio/opus', 'application/ogg'],
+        mp3: ['audio/mpeg', 'audio/mp3'],
+        aac: ['audio/aac', 'audio/aacp', 'audio/mp4'],
+        ogg: ['audio/ogg', 'application/ogg'],
+        flac16: ['audio/flac', 'audio/x-flac'],
+      };
+      const validMime = expectedTypes[profile.format].some(type => contentType.includes(type));
+      try {
+        const responseBody = (response as Response & {
+          body?: { cancel?: () => Promise<void> };
+        }).body;
+        await responseBody?.cancel?.();
+      } catch {}
+      if (!validStatus) {
+        return { valid: false, message: `Server returned HTTP ${response.status}.` };
+      }
+      if (!validMime) {
+        return {
+          valid: false,
+          message: contentType
+            ? `Server returned ${contentType} instead of ${profile.format} audio.`
+            : 'The server did not identify the transcoded audio format.',
+        };
+      }
+      return { valid: true };
+    } catch {
+      return { valid: false, message: 'Could not validate the transcoded stream.' };
+    }
   }
 
   async scrobble(
@@ -1701,5 +2320,7 @@ export class SubsonicService implements ISubsonicService {
    */
   dispose(): void {
     this.registeredWindows.clear();
+    this.stopNavidromeTokenRefresh();
+    this.appStateSubscription.remove();
   }
 }

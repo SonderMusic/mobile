@@ -5,7 +5,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, TouchableOpacity, View } from 'react-native';
 import Text from './text';
 import { SubsonicAlbum, SubsonicSong } from '../types/subsonic';
 import { useAppTheme } from '../contexts/theme-context';
@@ -14,7 +14,9 @@ import { downloadManager } from '../services/download-manager';
 import { useAudioPlayer } from '../contexts/audio-player-context';
 import { useNavigation } from '@react-navigation/native';
 import { Play } from 'lucide-react-native/icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import TouchableScale from './touchable-scale';
+import { ActivityIndicator } from 'react-native-paper';
 
 type ExtendedAlbum = SubsonicAlbum & { title: string };
 
@@ -37,6 +39,7 @@ export const FeaturedAlbum: React.FC<FeaturedAlbumProps> = ({
   const isFetchingRef = useRef(false);
   const { playSong } = useAudioPlayer();
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
 
   const handleNavigate = () => {
     navigation.navigate(...(['Album', { album }] as never));
@@ -75,13 +78,8 @@ export const FeaturedAlbum: React.FC<FeaturedAlbumProps> = ({
           minWidth: 0
         },
         container: {
-          borderWidth: 1,
-          borderRadius: 16,
           overflow: 'hidden',
-          borderColor:
-            currentTheme === 'dark'
-              ? 'rgba(255, 255, 255, 0.08)'
-              : 'rgba(0, 0, 0, 0.08)',
+          marginHorizontal: -20
         },
         header: {
           marginBottom: 16,
@@ -114,7 +112,7 @@ export const FeaturedAlbum: React.FC<FeaturedAlbumProps> = ({
           height: '100%',
         },
         coverWrapper: {
-          height: 200,
+          height: insets.top + 240,
         },
         coverOverlay: {
           position: 'absolute',
@@ -172,10 +170,10 @@ export const FeaturedAlbum: React.FC<FeaturedAlbumProps> = ({
               : 'rgba(0, 0, 0, 0.4)',
         },
         playButton: {
-          backgroundColor: '#16a34a', // green-600
-          paddingHorizontal: 12, // px-4
-          paddingVertical: 12, // py-1.5
-          borderRadius: 9999, // rounded-full
+          backgroundColor: colors.text,
+          paddingHorizontal: 12,
+          paddingVertical: 12,
+          borderRadius: 9999,
         },
         playButtonText: {
           color: '#ffffff'
@@ -222,12 +220,22 @@ export const FeaturedAlbum: React.FC<FeaturedAlbumProps> = ({
     loadMoreAlbums();
   }, [loadMoreAlbums]);
 
-  if (!album) return null;
+  if (!album && isFetchingRef.current) {
+    return (
+      <View style={styles.container}>
+        <View style={[styles.coverWrapper, { justifyContent: 'center', alignItems: 'center' }]}>
+          <ActivityIndicator size="large" color={colors.textMuted} />
+        </View>
+      </View>
+    );
+  }
+
+  if (!album) return <View style={styles.container}>
+    <View style={[styles.coverWrapper, { justifyContent: 'center', alignItems: 'center', height: insets.top + 60 }]}/>
+  </View>;
 
   return (
-    <View style={{ gap: 12 }}>
-      <Text style={styles.title}>Featured</Text>
-      <TouchableScale onPress={handleNavigate} style={styles.container}>
+      <TouchableOpacity onPress={handleNavigate} style={styles.container}>
         <View style={styles.coverWrapper}>
           <Image style={styles.albumCover} src={coverUrl} />
           <View style={styles.coverOverlay} />
@@ -242,12 +250,11 @@ export const FeaturedAlbum: React.FC<FeaturedAlbumProps> = ({
                 onPress={handlePlay}
                 style={styles.playButton}
               >
-                <Play color={"#ffffff"} size={20} />
+                <Play color={colors.background} fill={colors.background} strokeWidth={0.1} size={20} />
               </TouchableScale>
             </View>
           </View>
         </View>
-      </TouchableScale>
-    </View>
+      </TouchableOpacity>
   );
 };

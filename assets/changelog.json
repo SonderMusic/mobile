@@ -1,33 +1,26 @@
 {
   "releases": [
     {
-      "version": "1.5.0",
-      "title": "Welcome to Sway 1.5",
-      "description": "Here is everything that is new, improved, and fixed in this update.",
+      "version": "1.6.0",
+      "title": "Welcome to Sonder",
+      "description": "Here are all the changes in this release",
       "date": "2026-10-15",
       "items": [
         {
-          "type": "Added",
-          "title": "Offline Music Downloads",
-          "description": "Download albums, playlists, and liked songs directly to your device storage for seamless listening without an internet connection.",
-          "image": null
+          "type": "Changed",
+          "title": "Welcome to Sonder",
+          "description": "Sway is now Sonder. Clean design, distinct identity, same polish and quality of life."
         },
         {
           "type": "Added",
-          "title": "Downloads Manager Screen",
-          "description": "Monitor active download progress with real-time indicators, view storage usage statistics, and manage all your offline collections in one place.",
-          "image": null
-        },
-        {
-          "type": "Added",
-          "title": "Cellular Data Controls",
-          "description": "Control whether music downloads are permitted over mobile networks or restricted exclusively to Wi-Fi in Storage Settings.",
+          "title": "Local File Support",
+          "description": "Added support for playing local audio files directly from your device.",
           "image": null
         },
         {
           "type": "Changed",
-          "title": "Enhanced Album Cover Artwork",
-          "description": "Revamped artwork resolution across album details, library views, and player interfaces to seamlessly prefer local cached artwork.",
+          "title": "Redesigned Media Player Interface",
+          "description": "The media player has been completely redesigned for a more intuitive and visually appealing experience, enhancing usability and aesthetics.",
           "image": null
         },
         {

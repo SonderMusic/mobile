@@ -1,9 +1,11 @@
 import { Platform } from 'react-native';
 import RNFS from 'react-native-fs';
 import { SubsonicService } from '../services/subsonic-service';
+import subsonicService from '../utils/subsonic';
 import type {
   SubsonicCredentials,
 } from '../types/subsonic';
+import type { TranscodingFormat } from '../types/transcoding';
 import type {
   CacheMetadata,
   CacheProgress,
@@ -16,6 +18,17 @@ import { useAudioCacheStore } from '../stores/audio-cache-store';
 const audioCacheStore = useAudioCacheStore;
 
 const CACHE_DIR = `${RNFS.CachesDirectoryPath}/audio-cache`;
+
+function isExpectedAudioMime(format: TranscodingFormat, mime: string): boolean {
+  const expected: Record<TranscodingFormat, string[]> = {
+    opus: ['audio/ogg', 'audio/opus', 'application/ogg'],
+    mp3: ['audio/mpeg', 'audio/mp3'],
+    aac: ['audio/aac', 'audio/aacp', 'audio/mp4'],
+    ogg: ['audio/ogg', 'application/ogg'],
+    flac16: ['audio/flac', 'audio/x-flac'],
+  };
+  return expected[format].some(type => mime.toLowerCase().includes(type));
+}
 // const METADATA_FILE = `${CACHE_DIR}/metadata.json`;
 
 interface AudioFileInfo {
@@ -32,7 +45,7 @@ export class AudioCacheService {
   private isInitialized = false;
 
   private constructor() {
-    this.subsonicService = new SubsonicService();
+    this.subsonicService = subsonicService as SubsonicService;
   }
 
   static getInstance(): AudioCacheService {
@@ -73,15 +86,28 @@ export class AudioCacheService {
   }
 
   private getStreamUrl(songId: string): string | null {
-    return this.subsonicService.generateStreamUrl(songId);
+    return this.subsonicService.generateStreamUrl(
+      songId,
+      this.subsonicService.getSelectedTranscodingProfile(),
+    );
   }
 
-  private getCacheFilePath(songId: string): string {
-    return `${CACHE_DIR}/${songId}.cache`;
+  getCacheKey(songId: string): string {
+    return this.subsonicService.getTranscodingCacheKey(songId);
   }
 
-  private getMetadataFilePath(songId: string): string {
-    return `${CACHE_DIR}/${songId}.meta.json`;
+  private getCacheFilePath(cacheKey: string): string {
+    return `${CACHE_DIR}/${encodeURIComponent(cacheKey)}.cache`;
+  }
+
+  private getMetadataFilePath(cacheKey: string): string {
+    return `${CACHE_DIR}/${encodeURIComponent(cacheKey)}.meta.json`;
+  }
+
+  isSongCached(songId: string): boolean {
+    return Boolean(
+      audioCacheStore.getState().cache.get(this.getCacheKey(songId))?.isComplete,
+    );
   }
 
   async ensureCacheDirectory(): Promise<void> {
@@ -91,8 +117,11 @@ export class AudioCacheService {
     }
   }
 
-  async getAudioFileInfo(songId: string): Promise<AudioFileInfo> {
-    const filePath = this.getCacheFilePath(songId);
+  async getAudioFileInfo(
+    songId: string,
+    cacheKey = this.getCacheKey(songId),
+  ): Promise<AudioFileInfo> {
+    const filePath = this.getCacheFilePath(cacheKey);
     const exists = await RNFS.exists(filePath);
     if (exists) {
       const stat = await RNFS.stat(filePath);
@@ -102,12 +131,16 @@ export class AudioCacheService {
   }
 
   async saveMetadata(metadata: CacheMetadata): Promise<void> {
-    const filePath = this.getMetadataFilePath(metadata.songId);
-    await RNFS.writeFile(filePath, JSON.stringify(metadata), 'utf8');
+    const cacheKey = metadata.cacheKey ?? this.getCacheKey(metadata.songId);
+    const filePath = this.getMetadataFilePath(cacheKey);
+    await RNFS.writeFile(filePath, JSON.stringify({ ...metadata, cacheKey }), 'utf8');
   }
 
-  async loadMetadata(songId: string): Promise<CacheMetadata | null> {
-    const filePath = this.getMetadataFilePath(songId);
+  async loadMetadata(
+    songId: string,
+    cacheKey = this.getCacheKey(songId),
+  ): Promise<CacheMetadata | null> {
+    const filePath = this.getMetadataFilePath(cacheKey);
     const exists = await RNFS.exists(filePath);
     if (!exists) return null;
     try {
@@ -119,26 +152,35 @@ export class AudioCacheService {
     }
   }
 
-  async deleteMetadata(songId: string): Promise<void> {
-    const filePath = this.getMetadataFilePath(songId);
+  async deleteMetadata(
+    songId: string,
+    cacheKey = this.getCacheKey(songId),
+  ): Promise<void> {
+    const filePath = this.getMetadataFilePath(cacheKey);
     const exists = await RNFS.exists(filePath);
     if (exists) {
       await RNFS.unlink(filePath);
     }
   }
 
-  async deleteAudioFile(songId: string): Promise<void> {
-    const filePath = this.getCacheFilePath(songId);
+  async deleteAudioFile(
+    songId: string,
+    cacheKey = this.getCacheKey(songId),
+  ): Promise<void> {
+    const filePath = this.getCacheFilePath(cacheKey);
     const exists = await RNFS.exists(filePath);
     if (exists) {
       await RNFS.unlink(filePath);
     }
   }
 
-  async deleteAllCacheFiles(songId: string): Promise<void> {
+  async deleteAllCacheFiles(
+    songId: string,
+    cacheKey = this.getCacheKey(songId),
+  ): Promise<void> {
     await Promise.all([
-      this.deleteAudioFile(songId),
-      this.deleteMetadata(songId),
+      this.deleteAudioFile(songId, cacheKey),
+      this.deleteMetadata(songId, cacheKey),
     ]);
   }
 
@@ -146,29 +188,33 @@ export class AudioCacheService {
     songId: string,
     options: Partial<ChunkedStreamOptions> = {}
   ): Promise<string> {
+    const cacheKey = this.getCacheKey(songId);
+    const selectedProfileId = this.subsonicService.getSelectedTranscodingProfileId();
+    const selectedProfile = this.subsonicService.getSelectedTranscodingProfile();
     const streamUrl = this.getStreamUrl(songId);
     if (!streamUrl) {
       throw new Error('No stream URL available - check Subsonic credentials');
     }
 
     const signal = options.signal;
-    const filePath = this.getCacheFilePath(songId);
+    const filePath = this.getCacheFilePath(cacheKey);
 
     // Check if already fully cached
-    const existingMeta = await this.loadMetadata(songId);
+    const existingMeta = await this.loadMetadata(songId, cacheKey);
     if (existingMeta?.isComplete) {
-      const fileInfo = await this.getAudioFileInfo(songId);
+      const fileInfo = await this.getAudioFileInfo(songId, cacheKey);
       if (fileInfo.exists && fileInfo.size === existingMeta.size) {
         return filePath;
       }
     }
 
     const abortController = new AbortController();
-    this.abortControllers.set(songId, abortController);
+    this.abortControllers.set(cacheKey, abortController);
     const effectiveSignal = signal ?? abortController.signal;
 
     const progress: CacheProgress = {
       songId,
+      cacheKey,
       progress: 0,
       bytesCached: 0,
       totalBytes: 0,
@@ -178,7 +224,7 @@ export class AudioCacheService {
 
     const tmpPath = `${filePath}.tmp`;
     let totalBytes = 0;
-    let contentType = 'audio/mpeg';
+    let contentType = '';
     let jobId = -1;
 
     try {
@@ -194,7 +240,10 @@ export class AudioCacheService {
         progressDivider: 1,
         begin: (res: any) => {
           totalBytes = res.contentLength ?? 0;
-          if (res.headers && res.headers['Content-Type']) contentType = res.headers['Content-Type'];
+          const contentTypeHeader = Object.entries(res.headers ?? {}).find(
+            ([name]) => name.toLowerCase() === 'content-type',
+          )?.[1];
+          if (typeof contentTypeHeader === 'string') contentType = contentTypeHeader;
           audioCacheStore.getState().setProgress({ ...progress, totalBytes });
         },
         progress: (res: any) => {
@@ -203,6 +252,7 @@ export class AudioCacheService {
           const p = totalBytes > 0 ? bytesWritten / totalBytes : 0;
           audioCacheStore.getState().setProgress({
             songId,
+            cacheKey,
             progress: p,
             bytesCached: bytesWritten,
             totalBytes,
@@ -225,6 +275,11 @@ export class AudioCacheService {
       if (result.statusCode !== 200 && result.statusCode !== 206) {
         throw new Error(`HTTP ${result.statusCode}`);
       }
+      if (selectedProfile && !isExpectedAudioMime(selectedProfile.format, contentType)) {
+        throw new Error(
+          `Server returned ${contentType || 'an unknown MIME type'} for ${selectedProfile.format}. Retry with Original quality.`,
+        );
+      }
 
       // Move tmp to final (atomic)
       if (await RNFS.exists(filePath)) await RNFS.unlink(filePath).catch(() => {});
@@ -235,6 +290,9 @@ export class AudioCacheService {
 
       const metadata: CacheMetadata = {
         songId,
+        cacheKey,
+        accountKey: this.subsonicService.getAccountKey() ?? undefined,
+        profileId: selectedProfileId,
         title: '',
         artist: '',
         album: '',
@@ -255,6 +313,7 @@ export class AudioCacheService {
       audioCacheStore.getState().setCacheMetadata(metadata);
       audioCacheStore.getState().setProgress({
         songId,
+        cacheKey,
         progress: 1,
         bytesCached: bytesReceived,
         totalBytes: totalBytes || bytesReceived,
@@ -262,7 +321,7 @@ export class AudioCacheService {
       });
 
       options.onComplete?.(filePath);
-      this.abortControllers.delete(songId);
+      this.abortControllers.delete(cacheKey);
       return filePath;
     } catch (error) {
       // Cleanup tmp
@@ -270,6 +329,7 @@ export class AudioCacheService {
       if (error instanceof Error && (error.name === 'AbortError' || (effectiveSignal as any)?.aborted)) {
         audioCacheStore.getState().setProgress({
           songId,
+          cacheKey,
           progress: 0,
           bytesCached: 0,
           totalBytes: 0,
@@ -278,15 +338,16 @@ export class AudioCacheService {
       } else {
         audioCacheStore.getState().setProgress({
           songId,
+          cacheKey,
           progress: 0,
           bytesCached: 0,
           totalBytes: 0,
           status: 'error',
           error: error instanceof Error ? error.message : 'Unknown error',
         });
-        await this.deleteAudioFile(songId).catch(() => {});
+        await this.deleteAudioFile(songId, cacheKey).catch(() => {});
       }
-      this.abortControllers.delete(songId);
+      this.abortControllers.delete(cacheKey);
       options.onError?.(error instanceof Error ? error : new Error(String(error)));
       throw error;
     }
@@ -297,30 +358,40 @@ export class AudioCacheService {
     chunkCount: number,
     chunkSize: number = 262144
   ): Promise<void> {
+    const cacheKey = this.getCacheKey(songId);
+    const selectedProfileId = this.subsonicService.getSelectedTranscodingProfileId();
+    const selectedProfile = this.subsonicService.getSelectedTranscodingProfile();
     const streamUrl = this.getStreamUrl(songId);
     if (!streamUrl) {
       throw new Error('No stream URL available');
     }
 
-    const existingMeta = await this.loadMetadata(songId);
+    const existingMeta = await this.loadMetadata(songId, cacheKey);
     if (existingMeta?.isComplete) return;
 
     const abortController = new AbortController();
-    this.abortControllers.set(`prefetch-${songId}`, abortController);
+    this.abortControllers.set(`prefetch-${cacheKey}`, abortController);
 
-    const filePath = this.getCacheFilePath(songId);
+    const filePath = this.getCacheFilePath(cacheKey);
     const tmpPath = `${filePath}.tmp`;
     try {
       const endByte = chunkCount * chunkSize - 1;
       await this.ensureCacheDirectory();
       if (await RNFS.exists(tmpPath)) await RNFS.unlink(tmpPath).catch(() => {});
 
+      let contentType = '';
       const job: any = RNFS.downloadFile({
         fromUrl: streamUrl,
         toFile: tmpPath,
         headers: { Range: `bytes=0-${endByte}` },
         background: false,
         discretionary: false,
+        begin: (res: any) => {
+          const contentTypeHeader = Object.entries(res.headers ?? {}).find(
+            ([name]) => name.toLowerCase() === 'content-type',
+          )?.[1];
+          if (typeof contentTypeHeader === 'string') contentType = contentTypeHeader;
+        },
       } as any);
 
       const abortHandler = () => {
@@ -334,6 +405,9 @@ export class AudioCacheService {
       if (result.statusCode !== 200 && result.statusCode !== 206) {
         throw new Error(`HTTP ${result.statusCode}`);
       }
+      if (selectedProfile && !isExpectedAudioMime(selectedProfile.format, contentType)) {
+        throw new Error(`Unexpected audio MIME type for ${selectedProfile.format}.`);
+      }
 
       if (await RNFS.exists(filePath)) await RNFS.unlink(filePath).catch(() => {});
       await RNFS.moveFile(tmpPath, filePath);
@@ -342,12 +416,15 @@ export class AudioCacheService {
 
       const metadata: CacheMetadata = {
         songId,
+        cacheKey,
+        accountKey: this.subsonicService.getAccountKey() ?? undefined,
+        profileId: selectedProfileId,
         title: '',
         artist: '',
         album: '',
         coverArt: '',
         duration: 0,
-        contentType: 'audio/mpeg',
+        contentType,
         size: bytesReceived,
         cachedAt: Date.now(),
         lastAccessed: Date.now(),
@@ -365,22 +442,23 @@ export class AudioCacheService {
       if (error instanceof Error && error.name !== 'AbortError') {
         console.error(`[AudioCacheService] Prefetch failed for ${songId}:`, error);
       }
-      await this.deleteAudioFile(songId).catch(() => {});
+      await this.deleteAudioFile(songId, cacheKey).catch(() => {});
     } finally {
-      this.abortControllers.delete(`prefetch-${songId}`);
+      this.abortControllers.delete(`prefetch-${cacheKey}`);
     }
   }
 
   abortDownload(songId: string): void {
-    const controller = this.abortControllers.get(songId);
+    const cacheKey = this.getCacheKey(songId);
+    const controller = this.abortControllers.get(cacheKey);
     if (controller) {
       controller.abort();
-      this.abortControllers.delete(songId);
+      this.abortControllers.delete(cacheKey);
     }
-    const prefetchController = this.abortControllers.get(`prefetch-${songId}`);
+    const prefetchController = this.abortControllers.get(`prefetch-${cacheKey}`);
     if (prefetchController) {
       prefetchController.abort();
-      this.abortControllers.delete(`prefetch-${songId}`);
+      this.abortControllers.delete(`prefetch-${cacheKey}`);
     }
   }
 
@@ -448,22 +526,41 @@ export class AudioCacheService {
 
     if (totalSize > maxSize) {
       const bytesNeeded = totalSize - maxSize + config.minFreeSpaceBytes;
-      await state.evictLeastRecentlyUsed(bytesNeeded);
+      await this.evictLeastRecentlyUsed(bytesNeeded);
       await this.updateCacheStatistics();
     }
 
     // Also check minimum free space
     if (availableSpace < config.minFreeSpaceBytes) {
       const bytesNeeded = config.minFreeSpaceBytes - availableSpace + 104857600; // +100MB buffer
-      await state.evictLeastRecentlyUsed(bytesNeeded);
+      await this.evictLeastRecentlyUsed(bytesNeeded);
       await this.updateCacheStatistics();
     }
   }
 
-  async evictSong(songId: string): Promise<boolean> {
+  private async evictLeastRecentlyUsed(bytesNeeded: number): Promise<void> {
+    const store = audioCacheStore.getState();
+    const metadataByKey = new Map(store.cache);
+    const result = await store.evictLeastRecentlyUsed(bytesNeeded);
+    await Promise.all(
+      result.evictedSongs.map(cacheKey => {
+        const metadata = metadataByKey.get(cacheKey);
+        return metadata
+          ? this.deleteAllCacheFiles(metadata.songId, cacheKey)
+          : Promise.resolve();
+      }),
+    );
+  }
+
+  async evictSong(songIdOrCacheKey: string): Promise<boolean> {
+    const store = audioCacheStore.getState();
+    const explicitMetadata = store.cache.get(songIdOrCacheKey);
+    const songId = explicitMetadata?.songId ?? songIdOrCacheKey;
+    const cacheKey = explicitMetadata?.cacheKey ?? this.getCacheKey(songId);
+    const metadata = explicitMetadata ?? store.cache.get(cacheKey) ?? store.cache.get(songId);
     try {
-      await this.deleteAllCacheFiles(songId);
-      audioCacheStore.getState().evictSong(songId);
+      await this.deleteAllCacheFiles(songId, cacheKey);
+      if (metadata) await store.evictSong(metadata.cacheKey ?? cacheKey);
       await this.updateCacheStatistics();
       return true;
     } catch (error) {
@@ -474,11 +571,12 @@ export class AudioCacheService {
 
   async verifyCacheIntegrity(songId: string): Promise<boolean> {
     try {
-      const metadata = await this.loadMetadata(songId);
+      const cacheKey = this.getCacheKey(songId);
+      const metadata = await this.loadMetadata(songId, cacheKey);
       if (!metadata) return false;
       if (!metadata.isComplete) return false;
 
-      const fileInfo = await this.getAudioFileInfo(songId);
+      const fileInfo = await this.getAudioFileInfo(songId, cacheKey);
       if (!fileInfo.exists) return false;
       if (fileInfo.size !== metadata.size) return false;
 
@@ -490,10 +588,10 @@ export class AudioCacheService {
   }
 
   async repairCache(songId: string): Promise<boolean> {
-    // Delete corrupted cache and re-download
-    await this.deleteAllCacheFiles(songId);
-    audioCacheStore.getState().deleteCacheMetadata(songId);
-    audioCacheStore.getState().clearProgress(songId);
+    const cacheKey = this.getCacheKey(songId);
+    await this.deleteAllCacheFiles(songId, cacheKey);
+    audioCacheStore.getState().deleteCacheMetadata(cacheKey);
+    audioCacheStore.getState().clearProgress(cacheKey);
     return true;
   }
 
@@ -523,21 +621,23 @@ export class AudioCacheService {
       const metaFiles = files.filter(f => f.name.endsWith('.meta.json'));
       const results = await Promise.all(
         metaFiles.map(async file => {
-          const songId = file.name.replace('.meta.json', '');
-          const audioFile = `${CACHE_DIR}/${songId}.cache`;
-          const [audioExists, metadata] = await Promise.all([
-            RNFS.exists(audioFile),
-            this.loadMetadata(songId),
-          ]);
-          if (metadata && metadata.isComplete && !audioExists) {
-            await this.deleteMetadata(songId);
-            audioCacheStore.getState().deleteCacheMetadata(songId);
+          let metadata: CacheMetadata | null = null;
+          try {
+            metadata = JSON.parse(await RNFS.readFile(file.path, 'utf8')) as CacheMetadata;
+          } catch {}
+          const cacheKey = metadata?.cacheKey;
+          if (!cacheKey || !metadata) return 0;
+          const audioFile = this.getCacheFilePath(cacheKey);
+          const audioExists = await RNFS.exists(audioFile);
+          if (metadata.isComplete && !audioExists) {
+            await this.deleteMetadata(metadata.songId, cacheKey);
+            audioCacheStore.getState().deleteCacheMetadata(cacheKey);
             return 1;
           }
           return 0;
         }),
       );
-      cleaned = results.reduce((a, b) => Math.min(a + b, 1) as 0 | 1, 0);
+      cleaned = results.reduce<number>((total, count) => total + count, 0);
     } catch (error) {
       console.error('[AudioCacheService] Cleanup failed:', error);
     }

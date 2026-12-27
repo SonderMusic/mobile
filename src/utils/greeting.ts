@@ -1,4 +1,4 @@
-export function getGreeting(name?: string) {
+export function getGreeting(name: string | null | undefined): string {
   const hour = new Date().getHours();
 
   let greeting;

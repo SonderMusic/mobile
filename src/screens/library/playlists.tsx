@@ -8,22 +8,29 @@ import Text from '../../components/text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '../../contexts/theme-context';
 import subsonicService from '../../utils/subsonic';
-import { useNavigation } from '@react-navigation/native';
 import { usePlaylists } from '../../contexts/playlists-context';
 import { useCarHomeSlots } from '../../contexts/carhome-slots-context';
 import { FlyoutTrigger, useFlyout } from '../../components/flyout-menu';
 import { SubsonicPlaylist, SubsonicSong } from '../../types/subsonic';
 import { useAudioPlayer } from '../../contexts/audio-player-context';
 import TextPromptModal from '../../components/text-prompt-modal';
-import { Plus } from 'lucide-react-native';
+import { Plus, RefreshCw } from 'lucide-react-native';
+import { useLocalMediaStore } from '../../stores/local-media-store';
+import {
+  buildLocalFilesPlaylist,
+  getLocalTracksArtworkUri,
+  isLocalFilesPlaylist,
+  withLocalFilesPlaylist,
+} from '../../utils/local-media';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { LibraryStackParamList } from '../../types';
 
-function PlaylistsScreen() {
+function PlaylistsScreen({ navigation }: NativeStackScreenProps<LibraryStackParamList, 'Playlists'>) {
   const insets = useSafeAreaInsets();
   const {
     theme: { colors },
   } = useAppTheme();
   const { openFlyout } = useFlyout();
-  const navigation = useNavigation();
   const { openSaveToSlotMenu } = useCarHomeSlots();
   const offlineLists = useOfflineDownloadStore(state => state.lists);
   const {
@@ -36,18 +43,35 @@ function PlaylistsScreen() {
   const offlineSongs = useOfflineDownloadStore(state => state.songs);
   const { isConnected, isInternetReachable } = useNetInfo();
   const isOffline = isConnected === false || isInternetReachable === false;
+  const localEnabled = useLocalMediaStore(state => state.enabled);
+  const localTracks = useLocalMediaStore(state => state.tracks);
+  const localScanning = useLocalMediaStore(state => state.scanning);
+  const localScan = useLocalMediaStore(state => state.scan);
+  const localPlaylist = useMemo(
+    () => buildLocalFilesPlaylist(localTracks),
+    [localTracks],
+  );
   const libraryPlaylists = useMemo(() => {
     const merged = mergeOfflinePlaylists(playlists, offlineLists, offlineSongs);
-    return isOffline
+    const available = isOffline
       ? merged.filter(playlist => getOfflineListSongs(playlist.id, offlineLists, offlineSongs).length > 0)
       : merged;
-  }, [playlists, offlineLists, offlineSongs, isOffline]);
+    return withLocalFilesPlaylist(available, localPlaylist, localEnabled);
+  }, [playlists, offlineLists, offlineSongs, isOffline, localPlaylist, localEnabled]);
   const { playSong, queueNext } = useAudioPlayer();
   const [editingPlaylist, setEditingPlaylist] =
     useState<SubsonicPlaylist | null>(null);
   const [draftPlaylistName, setDraftPlaylistName] = useState('');
 
   const getPlaylistSongs = useCallback(async (playlist: SubsonicPlaylist) => {
+    if (isLocalFilesPlaylist(playlist.id)) {
+      const songs = localPlaylist.entry ?? [];
+      if (!songs.length) {
+        throw new Error('No local tracks yet. Add a music folder in Settings.');
+      }
+      return songs;
+    }
+
     if (isOffline) {
       const songs = getOfflineListSongs(playlist.id, offlineLists, offlineSongs);
       if (!songs.length) throw new Error('No downloaded tracks available in this playlist');
@@ -64,7 +88,7 @@ function PlaylistsScreen() {
     }
 
     return songs;
-  }, [isOffline, offlineLists, offlineSongs]);
+  }, [isOffline, localPlaylist.entry, offlineLists, offlineSongs]);
 
   const playPlaylist = useCallback(async (playlist: SubsonicPlaylist) => {
     playSong(await getPlaylistSongs(playlist), 0);
@@ -76,6 +100,59 @@ function PlaylistsScreen() {
   }, [getPlaylistSongs, queueNext]);
 
   const openPlaylistMenu = useCallback((playlist: SubsonicPlaylist) => {
+    if (isLocalFilesPlaylist(playlist.id)) {
+      openFlyout({
+        title: playlist.name,
+        subtitle: `${playlist.songCount} local tracks`,
+        actions: [
+          {
+            id: `open-${playlist.id}`,
+            label: 'Open playlist',
+            onPress: () =>
+              navigation.navigate(...(['Playlist', { playlist }] as never)),
+          },
+          {
+            id: `play-${playlist.id}`,
+            label: 'Play playlist',
+            onPress: async () => {
+              try {
+                await playPlaylist(playlist);
+              } catch (error) {
+                Alert.alert(
+                  'Unable to play playlist',
+                  error instanceof Error ? error.message : 'Please try again.',
+                );
+              }
+            },
+          },
+          {
+            id: `queue-${playlist.id}`,
+            label: 'Queue playlist next',
+            onPress: async () => {
+              try {
+                await queuePlaylistNext(playlist);
+              } catch (error) {
+                Alert.alert(
+                  'Unable to queue playlist',
+                  error instanceof Error ? error.message : 'Please try again.',
+                );
+              }
+            },
+          },
+          {
+            id: 'rescan-local-files',
+            label: localScanning ? 'Scanning…' : 'Rescan folders',
+            onPress: () => {
+              localScan().catch(() => undefined);
+            },
+            icon: RefreshCw,
+            disabled: localScanning,
+          },
+        ],
+      });
+      return;
+    }
+
     openFlyout({
       title: playlist.name,
       subtitle: `${playlist.songCount} tracks`,
@@ -160,7 +237,7 @@ function PlaylistsScreen() {
         },
       ],
     });
-  }, [deletePlaylist, navigation, openFlyout, openSaveToSlotMenu, playPlaylist, queuePlaylistNext]);
+  }, [deletePlaylist, localScan, localScanning, navigation, openFlyout, openSaveToSlotMenu, playPlaylist, queuePlaylistNext]);
 
   const closeRenameModal = () => {
     setEditingPlaylist(null);
@@ -279,12 +356,15 @@ function PlaylistsScreen() {
   );
 
   const renderItem = useCallback(({item}: { item: SubsonicPlaylist, index: number }) => {
+          const isLocal = isLocalFilesPlaylist(item.id);
           const offlineList = offlineLists[item.id];
-          const coverUri = offlineList?.artworkPath
-            ? toLocalImageUri(offlineList.artworkPath)
-            : (item.coverArt
-                ? subsonicService.getCoverArtUrl(item.coverArt)
-                : (subsonicService.getCoverArtUrl(item.id) || null));
+          const coverUri = isLocal
+            ? getLocalTracksArtworkUri(localTracks)
+            : (offlineList?.artworkPath
+                ? toLocalImageUri(offlineList.artworkPath)
+                : (item.coverArt
+                    ? subsonicService.getCoverArtUrl(item.coverArt)
+                    : (subsonicService.getCoverArtUrl(item.id) || null)));
           return (
             <Pressable
               onPress={() =>
@@ -315,7 +395,7 @@ function PlaylistsScreen() {
               <FlyoutTrigger onPress={() => openPlaylistMenu(item)} />
             </Pressable>
           );
-        }, [offlineLists, navigation, openPlaylistMenu, styles.albumTitle, styles.coverFallback, styles.coverImage, styles.coverWrap, styles.row, styles.subtitle, styles.textWrap]);
+        }, [localTracks, offlineLists, navigation, openPlaylistMenu, styles.albumTitle, styles.coverFallback, styles.coverImage, styles.coverWrap, styles.row, styles.subtitle, styles.textWrap]);
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>

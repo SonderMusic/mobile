@@ -182,8 +182,6 @@ export const FlyoutProvider = ({ children }: { children: ReactNode }) => {
         modalRoot: {
           flex: 1,
           justifyContent: 'flex-end',
-          paddingBottom: insets.bottom + 4,
-          paddingHorizontal: 8
         },
         backdrop: {
           ...StyleSheet.absoluteFill,
@@ -191,12 +189,12 @@ export const FlyoutProvider = ({ children }: { children: ReactNode }) => {
         },
         sheet: {
           paddingTop: 4,
-          borderRadius: 24,
+          borderTopLeftRadius: 12,
+          borderTopRightRadius: 12,
           overflow: 'hidden',
-          backgroundColor: colors.background,
-          borderWidth: 1,
-          borderColor: colors.subtle,
+          backgroundColor: colors.secondLayer,
           boxShadow: shadows.floating,
+          paddingBottom: insets.bottom + 4,
         },
         header: {
           padding: 16,
@@ -205,6 +203,7 @@ export const FlyoutProvider = ({ children }: { children: ReactNode }) => {
           alignItems: 'center',
           gap: 12,
           borderBottomColor: colors.secondLayerThin,
+          marginHorizontal: 8
         },
         title: {
           color: colors.text,
@@ -217,7 +216,7 @@ export const FlyoutProvider = ({ children }: { children: ReactNode }) => {
           marginTop: 4,
         },
         action: {
-          paddingHorizontal: 16,
+          paddingHorizontal: 24,
           paddingVertical: 16,
           flexDirection: 'row',
           alignItems: 'center',
@@ -228,6 +227,7 @@ export const FlyoutProvider = ({ children }: { children: ReactNode }) => {
         },
         actionLabel: {
           color: colors.text,
+          fontWeight: '600',
           fontSize: 15,
         },
         actionLabelDestructive: {
@@ -276,6 +276,7 @@ export const FlyoutProvider = ({ children }: { children: ReactNode }) => {
               if (h && h !== sheetHeight) setSheetHeight(h);
             }}
           >
+            <View style={{ backgroundColor: colors.text, width: 48, height: 3, borderRadius: 8, marginHorizontal: 'auto', marginTop: 8, opacity: 0.72 }} />
             {options?.title || options?.subtitle || options?.coverUrl ? (
               <View style={styles.header}>
                 {options?.coverUrl ? (
@@ -311,7 +312,7 @@ export const FlyoutProvider = ({ children }: { children: ReactNode }) => {
                 ]}
               >
                 {action.icon && (
-                  <action.icon opacity={0.8} color={colors.text} size={24}/>
+                  <action.icon color={action.destructive ? colors.notification : colors.text} size={24}/>
                 )}
                 <Text
                   style={[

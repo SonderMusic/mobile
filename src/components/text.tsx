@@ -1,18 +1,9 @@
-import { Text, Platform } from 'react-native';
-
-const FONT_MAP: { [key: string]: string } = {
-  '400': 'Inter-Regular',
-  'normal': 'Inter-Regular',
-  '500': 'Inter-Medium',
-  '600': 'Inter-SemiBold',
-  '700': 'Inter-Bold',
-  'bold': 'Inter-Bold',
-};
+import { Text, StyleSheet, type TextStyle } from 'react-native';
+import { androidFontWeightOverride, getFontFamily } from '../utils/fonts';
 
 export default function AppText({ style, ...props }: React.ComponentProps<typeof Text>) {
-  const flatStyle = Array.isArray(style) ? Object.assign({}, ...style) : style || {};
-  const weight = flatStyle.fontWeight || '400';
-  const fontFamily = FONT_MAP[String(weight)] || 'Inter-Regular';
+  const flatStyle: TextStyle = StyleSheet.flatten(style) ?? {};
+  const fontFamily = flatStyle.fontFamily ?? getFontFamily(flatStyle.fontWeight, flatStyle.fontStyle);
 
   return (
     <Text
@@ -20,8 +11,10 @@ export default function AppText({ style, ...props }: React.ComponentProps<typeof
       style={[
         style,
         { fontFamily },
-        // Prevent Android from also trying to fake-bold the mapped font
-        Platform.OS === 'android' ? { fontWeight: 'normal' } : null,
+        // Android appends a `_bold`/`_italic` suffix when a weight is set, which
+        // would point at a file that does not exist. Pinning the weight to
+        // normal makes it load the exact file chosen above.
+        androidFontWeightOverride,
       ]}
     />
   );

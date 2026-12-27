@@ -10,7 +10,6 @@ import {
 import Text from '../../components/text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '../../contexts/theme-context';
-import { useNavigation } from '@react-navigation/native';
 import {
   ArrowDownCircle,
   ChevronLeft,
@@ -29,6 +28,7 @@ import { toLocalImageUri } from '../../utils/offline-paths';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { LibraryStackParamList } from '../../types';
 import { Alert } from '../../components/custom-alert-api';
+import { getFontFamily } from '../../utils/fonts';
 
 function DownloadsScreen({ navigation }: NativeStackScreenProps<LibraryStackParamList>) {
   const insets = useSafeAreaInsets();
@@ -200,19 +200,20 @@ function DownloadsScreen({ navigation }: NativeStackScreenProps<LibraryStackPara
         headerLeft: {
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 12,
+          gap: 8,
         },
         backButton: {
-          padding: 8,
+          padding: 10,
           borderRadius: 64,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
+          borderColor: colors.line,
           borderWidth: 1,
         },
         title: {
-          fontSize: 28,
-          fontWeight: '300',
+          flex: 1,
+          minWidth: 0,
+          fontSize: 32,
           color: colors.text,
+          fontFamily: getFontFamily(700, 'normal', 'instrumentSans'),
         },
         clearButton: {
           paddingHorizontal: 12,
@@ -392,9 +393,9 @@ function DownloadsScreen({ navigation }: NativeStackScreenProps<LibraryStackPara
             onPress={() => navigation.goBack()}
             style={styles.backButton}
           >
-            <ChevronLeft size={24} color={colors.text} />
+            <ChevronLeft size={18} color={colors.text} />
           </Pressable>
-          <Text style={styles.title}>Downloads</Text>
+          <Text style={styles.title}>downloads</Text>
         </View>
         {totalUsage.completedCount > 0 && (
           <Pressable onPress={handleClearAll} style={styles.clearButton}>

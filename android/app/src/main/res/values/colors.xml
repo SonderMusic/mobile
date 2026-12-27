@@ -1,4 +1,4 @@
 <resources>
     <color name="splash_background">#000000</color>
-    <color name="bootsplash_background">#E7F7EE</color>
+    <color name="bootsplash_background">#FFFFFF</color>
 </resources>

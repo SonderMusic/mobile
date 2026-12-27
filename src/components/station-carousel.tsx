@@ -18,9 +18,9 @@ interface StationCarouselProps {
 }
 
 const BATCH_SIZE = 15;
-const CARD_GAP = 12;
-const VISIBLE_CARDS = 2.75;
-const FALLBACK_CARD_WIDTH = 156;
+const CARD_GAP = 14;
+const VISIBLE_CARDS = 2.6;
+const FALLBACK_CARD_WIDTH = 132;
 
 export const StationCarousel: React.FC<StationCarouselProps> = ({
   title,
@@ -56,14 +56,9 @@ export const StationCarousel: React.FC<StationCarouselProps> = ({
     () =>
       StyleSheet.create({
         title: {
-          color:
-            currentTheme === 'dark'
-              ? 'rgba(255, 255, 255, 0.4)'
-              : 'rgba(0, 0, 0, 0.4)',
-          fontSize: 12, // text-xs
-          fontWeight: '600', // font-semibold
-          letterSpacing: 1.2, // tracking-widest (0.1em × 12px)
-          textTransform: 'uppercase',
+          color: colors.text,
+          fontSize: 24,
+          fontWeight: 'bold',
         },
         expandButton: {
           padding: 4,
@@ -143,7 +138,7 @@ export const StationCarousel: React.FC<StationCarouselProps> = ({
         offsetRef.current += newStations.length;
       }
     } catch (error) {
-      console.error('Failed to load stations:', error);
+      console.warn('Failed to load stations:', error);
     } finally {
       setHasInitialized(true);
       setIsLoading(false);
@@ -179,7 +174,7 @@ export const StationCarousel: React.FC<StationCarouselProps> = ({
   );
 
   return (
-    <View style={{ gap: 12 }}>
+    <View style={{ gap: 14 }}>
       {title && (
         <Text numberOfLines={1} style={styles.title}>
           {title}

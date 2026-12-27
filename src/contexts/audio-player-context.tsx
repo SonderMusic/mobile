@@ -16,12 +16,17 @@ import {
   type CastState,
 } from '@dablulite/rn-audio-stream';
 import TrackPlayer from 'react-native-track-player';
-import { Platform } from 'react-native';
+import { AppState, DeviceEventEmitter } from 'react-native';
 import RNFS from 'react-native-fs';
 import NetInfo from '@react-native-community/netinfo';
 import { useOfflineDownloadStore } from '../stores/offline-downloads-store';
 import { toLocalImageUri } from '../utils/offline-paths';
+import { getLocalArtworkUri, isLocalSong } from '../utils/local-media';
 import { SubsonicSong } from '../types/subsonic';
+import {
+  resolveDataSaverTranscodingProfile,
+  type TranscodingProfile,
+} from '../types/transcoding';
 import subsonicService from '../utils/subsonic';
 import { getItem, setItem, STORES } from '../utils/storage';
 import {
@@ -30,10 +35,15 @@ import {
   TrackInfo,
 } from '../utils/lyrics';
 import { BtCodec, getSongCodecParams } from '../utils/btCodec';
+import { SystemUi, BLUETOOTH_PERMISSION_GRANTED_EVENT } from '../utils/systemUi';
 import { UsbAudio, getSongUsbParams } from '../utils/usbAudio';
 import {
   generateAutoplayQueue,
 } from '../utils/autoplay';
+
+function isTranscodedStreamUrl(url: string): boolean {
+  return /[?&]format=(?!raw(?:&|$))/.test(url);
+}
 
 interface AudioDevice {
   id: string;
@@ -48,6 +58,7 @@ interface AudioPlayerState {
   exclusiveEnabled: boolean;
   bitPerfectEnabled: boolean;
   autoplayEnabled: boolean;
+  dataSaverEnabled: boolean;
   audioDevice: string | null;
 }
 
@@ -77,12 +88,16 @@ interface AudioPlayerContextType {
   isSeekable: boolean;
   isLoading: boolean;
   error: string | null;
+  transcodingError: string | null;
+  transcodingRetryAvailable: boolean;
+  retryCurrentTrackOriginal: () => Promise<boolean>;
 
   // Settings
   gaplessEnabled: boolean;
   exclusiveEnabled: boolean;
   bitPerfectEnabled: boolean;
   autoplayEnabled: boolean;
+  dataSaverEnabled: boolean;
   audioDevice: string | null;
 
   // Controls
@@ -137,9 +152,16 @@ const EXCLUSIVE_STORAGE_KEY = 'audio-player-exclusive';
 const BIT_PERFECT_STORAGE_KEY = 'audio-player-bit-perfect';
 const AUDIO_DEVICE_STORAGE_KEY = 'audio-player-device';
 const AUTOPLAY_STORAGE_KEY = 'audio-player-autoplay';
+const DATA_SAVER_STORAGE_KEY = 'audio-player-data-saver';
 const DEFAULT_PLAYER_REPEAT: RepeatMode = 'off';
 const DEFAULT_PLAYER_GAPLESS = false;
 const DEFAULT_PLAYER_AUTOPLAY = true;
+// When the number of upcoming (unplayed) tracks drops to this many or fewer,
+// proactively fetch and append the next batch of recommendations. Keeping the
+// native queue stocked ahead of time means background playback never runs dry
+// waiting for JS to fill the queue at the exact moment of exhaustion (JS
+// timers are frozen on Android while backgrounded, and iOS can suspend JS).
+const AUTOPLAY_TOP_UP_THRESHOLD = 3;
 
 // ─── Singleton player management ─────────────────────────────────────────────
 //
@@ -188,6 +210,9 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
   const [repeat, setRepeatState] = useState<RepeatMode>(DEFAULT_PLAYER_REPEAT);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [transcodingError, setTranscodingError] = useState<string | null>(null);
+  const [transcodingRetryAvailable, setTranscodingRetryAvailable] = useState(false);
+  const transcodingErrorTrackIdRef = useRef<string | null>(null);
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [isSeekable, setIsSeekable] = useState(false);
@@ -198,6 +223,8 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
   const [exclusiveEnabled, setExclusiveEnabled] = useState(false);
   const [bitPerfectEnabled, setBitPerfectEnabled] = useState(false);
   const [autoplayEnabled, setAutoplayEnabled] = useState(DEFAULT_PLAYER_AUTOPLAY);
+  const [dataSaverEnabled, setDataSaverEnabled] = useState(true);
+  const [isMeteredConnection, setIsMeteredConnection] = useState(false);
   const [audioDevice, setAudioDevice] = useState<string | null>(null);
 
   const [castDevices, setCastDevices] = useState<CastDevice[]>([]);
@@ -206,6 +233,18 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
   const [isCasting, setIsCasting] = useState(false);
 
   const onSongEndedCallbacks = useRef<Set<() => void>>(new Set());
+
+  // Autoplay coordination refs. `maybeTopUpAutoplayRef` always points at the
+  // latest top-up callback so listeners registered once per mount (player
+  // events, AppState) never call a stale closure. `autoplayInFlightRef`
+  // serialises recommendation fetches; `pendingQueueAdvanceRef` records a
+  // queue-end that arrived while a fetch was still running so playback can
+  // resume as soon as the append finishes.
+  const maybeTopUpAutoplayRef = useRef<
+    ((resumeAfterSuspend?: boolean) => Promise<void>) | null
+  >(null);
+  const autoplayInFlightRef = useRef(false);
+  const pendingQueueAdvanceRef = useRef(false);
 
   const cleanupRef = useRef<(() => void) | null>(null);
   const stationSongPollingIntervalRef = useRef<ReturnType<
@@ -228,9 +267,43 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
     queueMutationLockRef.current = next.catch(() => undefined);
   }, []);
 
+  useEffect(() => {
+    const unsubscribe = NetInfo.addEventListener(network => {
+      setIsMeteredConnection(
+        network.type === 'cellular' ||
+          ('isConnectionExpensive' in network && network.isConnectionExpensive === true),
+      );
+    });
+    return unsubscribe;
+  }, []);
+
   // ── Helpers ────────────────────────────────────────────────────────────────
 
+  const getPlaybackTranscodingProfile = useCallback((): TranscodingProfile | null => {
+    const selectedProfile = subsonicService.getSelectedTranscodingProfile();
+    if (!dataSaverEnabled || !isMeteredConnection) return selectedProfile;
+
+    return resolveDataSaverTranscodingProfile(
+      subsonicService.getTranscodingInfo().profiles,
+      selectedProfile,
+    );
+  }, [dataSaverEnabled, isMeteredConnection]);
+
   const toSongTrack = useCallback(async (song: SubsonicSong, offline: boolean): Promise<Track | null> => {
+    // Local files are played straight from the picked folder – no downloads,
+    // no server, and no stream URL needed.
+    if (song.localFileUri) {
+      return {
+        id: song.id,
+        url: song.localFileUri,
+        title: song.title,
+        artist: song.artist,
+        album: song.album,
+        duration: song.duration,
+        artwork: getLocalArtworkUri(song) ?? undefined,
+      };
+    }
+
     // Check if song has been downloaded offline
     const downloadedSong = useOfflineDownloadStore.getState().getSong(song.id);
     if (downloadedSong?.status === 'completed' && downloadedSong.filePath) {
@@ -265,7 +338,10 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
     }
 
     if (offline) return null;
-    const streamUrl = subsonicService.generateStreamUrl(song.id);
+    const streamUrl = subsonicService.generateStreamUrl(
+      song.id,
+      getPlaybackTranscodingProfile(),
+    );
     if (!streamUrl) return null;
     return {
       id: song.id,
@@ -278,7 +354,7 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
         ? subsonicService.getCoverArtUrl(song.coverArt) ?? undefined
         : undefined,
     };
-  }, []);
+  }, [getPlaybackTranscodingProfile]);
 
   const shuffleArray = useCallback(<T,>(array: T[]): T[] => {
     const copy = [...array];
@@ -321,6 +397,30 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
     [toSongTrack],
   );
 
+  const validateSelectedTranscode = useCallback(
+    async (playable: PlayableTrack[], index: number): Promise<void> => {
+      const item = playable[index];
+      const profile = getPlaybackTranscodingProfile();
+      if (!item || !profile || item.song.localFileUri) return;
+
+      const validation = await subsonicService.validateTranscodingStream(
+        item.song.id,
+        profile,
+      );
+      if (validation.valid) return;
+
+      const originalUrl = subsonicService.generateStreamUrl(item.song.id, null);
+      if (!originalUrl) return;
+      playable[index] = { ...item, track: { ...item.track, url: originalUrl } };
+      transcodingErrorTrackIdRef.current = item.song.id;
+      setTranscodingRetryAvailable(false);
+      setTranscodingError(
+        `Couldn’t play ${profile.format} at the selected quality. Using Original for this track. ${validation.message ?? ''}`.trim(),
+      );
+    },
+    [getPlaybackTranscodingProfile],
+  );
+
   const resolveQueueIndex = useCallback(
     (playable: PlayableTrack[], songId?: string | null): number => {
       if (!songId) return 0;
@@ -330,9 +430,86 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
     [],
   );
 
+  const retryCurrentTrackOriginal = useCallback(async (): Promise<boolean> => {
+    const player = playerRef.current;
+    if (!player || !subsonicService.getSelectedTranscodingProfile()) return false;
+    const state = player.state;
+    const currentTrack = state.currentTrack;
+    const song = currentTrack ? songMapRef.current.get(currentTrack.id) : null;
+    if (
+      !currentTrack ||
+      !song ||
+      song.localFileUri ||
+      !isTranscodedStreamUrl(currentTrack.url)
+    ) return false;
+
+    const originalUrl = subsonicService.generateStreamUrl(song.id, null);
+    const index = state.queue.findIndex(track => track.id === currentTrack.id);
+    if (!originalUrl || index < 0) return false;
+
+    const queue = state.queue.map((track, trackIndex) =>
+      trackIndex === index ? { ...track, url: originalUrl } : track,
+    );
+    await player.setQueue(queue, index, true);
+    if (state.position > 0) await player.seek(state.position);
+    await player.play();
+    setError(null);
+    setTranscodingError(null);
+    setTranscodingRetryAvailable(false);
+    transcodingErrorTrackIdRef.current = null;
+    return true;
+  }, []);
+
   const warmCache = useCallback((_songId: string) => {
     // No-op — caching disabled. rn-audio-stream will handle prefetch/caching natively.
   }, []);
+
+  // ── Output format (Bluetooth codec / USB bit-perfect) ─────────────────────
+  //
+  // Single place that pushes a song's sample rate / bit depth to the active
+  // output. Dedupe is keyed on the FORMAT, not the track: tapping another
+  // 44.1/16 song must not renegotiate the codec, while any real format change
+  // (hi-res after CD-quality) applies immediately from playSong instead of
+  // waiting for an incidental stateChange event to notice it.
+  const applyOutputParamsForSong = useCallback(
+    (song?: SubsonicSong | null, nextSong?: SubsonicSong | null) => {
+      const currentCodecParams = getSongCodecParams({
+        sampleRate: song?.samplingRate,
+        bitDepth: song?.bitDepth,
+      });
+      const nextCodecParams = getSongCodecParams({
+        sampleRate: nextSong?.samplingRate,
+        bitDepth: nextSong?.bitDepth,
+      });
+      const targetParams = currentCodecParams ?? nextCodecParams;
+      if (!targetParams) return;
+
+      const applyKey = `${targetParams.sampleRate}:${targetParams.bitDepth}`;
+      if (lastAppliedCodecRef.current === applyKey) return;
+      lastAppliedCodecRef.current = applyKey;
+
+      BtCodec.applyPreferredParams(targetParams.sampleRate, targetParams.bitDepth)
+        .then((result) => {
+          // Once per real format change — enough to see what the stack actually did.
+          console.debug(
+            `[BT/Codec] ${applyKey} applied=${result.applied} verified=${result.verified} ` +
+              `strategy=${result.strategy}${result.skipped ? ` skipped=${result.skipped}` : ''}`,
+          );
+        })
+        .catch((error: unknown) => {
+          console.debug(
+            `[BT/Codec] ${applyKey} failed:`,
+            error instanceof Error ? error.message : String(error),
+          );
+        });
+      // USB bit-perfect: if exclusive+bitPerfect enabled, push params to USB DAC (best-effort bypass EQ via DIRECT)
+      try {
+        const usbParams = getSongUsbParams({ samplingRate: targetParams.sampleRate, bitDepth: targetParams.bitDepth });
+        if (usbParams) UsbAudio.applyBitPerfectParams(usbParams.sampleRate, usbParams.bitDepth).catch(()=>undefined);
+      } catch {}
+    },
+    [],
+  );
 
   // ── State sync from player → React ────────────────────────────────────────
   //
@@ -347,7 +524,16 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
 
   const syncFromPlayer = useCallback((state: AudioPlayer['state']) => {
     setIsPlaying(state.playbackState === 'playing');
-    setCurrentSongId(state.currentTrack?.id ?? null);
+    const syncedTrackId = state.currentTrack?.id ?? null;
+    if (
+      transcodingErrorTrackIdRef.current &&
+      transcodingErrorTrackIdRef.current !== syncedTrackId
+    ) {
+      transcodingErrorTrackIdRef.current = null;
+      setTranscodingError(null);
+      setTranscodingRetryAvailable(false);
+    }
+    setCurrentSongId(syncedTrackId);
     setCurrentSong(
       state.currentTrack
         ? songMapRef.current.get(state.currentTrack.id) ?? null
@@ -358,6 +544,13 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
     setIsSeekable(!state.currentTrack?.isLive);
     setRepeatState(state.repeatMode);
     setError(state.error?.message ?? null);
+    if (state.error && state.currentTrack && isTranscodedStreamUrl(state.currentTrack.url)) {
+      transcodingErrorTrackIdRef.current = state.currentTrack.id;
+      setTranscodingRetryAvailable(true);
+      setTranscodingError(
+        `Playback at the selected quality failed. Retry this track as Original. ${state.error.message}`,
+      );
+    }
 
     if (state.queue.length > 0) {
       const queueSongs = state.queue
@@ -387,36 +580,62 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
         ? songMapRef.current.get(queueIds[currentIndex + 1])
         : null;
 
-    const currentCodecParams = getSongCodecParams({
-      sampleRate: currentSongMeta?.samplingRate,
-      bitDepth: currentSongMeta?.bitDepth,
-    });
-    const nextCodecParams = getSongCodecParams({
-      sampleRate: nextSongMeta?.samplingRate,
-      bitDepth: nextSongMeta?.bitDepth,
-    });
-
-    const targetParams = currentCodecParams ?? nextCodecParams;
-    if (!targetParams) return;
-
-    const applyKey = `${currentTrackId}:${targetParams.sampleRate}:${targetParams.bitDepth}`;
-    if (lastAppliedCodecRef.current === applyKey) return;
-    lastAppliedCodecRef.current = applyKey;
-
-    BtCodec.applyPreferredParams(targetParams.sampleRate, targetParams.bitDepth).catch(
-      () => undefined,
-    );
-    // USB bit-perfect: if exclusive+bitPerfect enabled, push params to USB DAC (best-effort bypass EQ via DIRECT)
-    try {
-      const usbParams = getSongUsbParams({ samplingRate: targetParams.sampleRate, bitDepth: targetParams.bitDepth });
-      if (usbParams) UsbAudio.applyBitPerfectParams(usbParams.sampleRate, usbParams.bitDepth).catch(()=>undefined);
-    } catch {}
-  }, []); // stable — reads shuffle via ref, not closure
+    applyOutputParamsForSong(currentSongMeta, nextSongMeta);
+  }, [applyOutputParamsForSong]); // stable — reads shuffle via ref, not closure
 
   const syncFromPlayerRef = useRef(syncFromPlayer);
   useEffect(() => {
     syncFromPlayerRef.current = syncFromPlayer;
   }, [syncFromPlayer]);
+
+  // ── Bluetooth codec auto-switch ──────────────────────────────────────────
+  //
+  // Headsets renegotiate their codec (e.g. settle on LDAC) a moment after the
+  // link comes up, and the per-track dedupe in syncFromPlayer would otherwise
+  // skip the switch. Re-run the state sync — with the dedupe cleared — when a
+  // music connection appears (or permission is granted mid-session), plus a
+  // couple of delayed retries while the codec settles. Native applyPreferredParams
+  // only pushes a format the *active* codec advertises, so this is safe for
+  // every headset.
+  const btReapplyTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const reapplyBtCodec = useCallback(() => {
+    btReapplyTimersRef.current.forEach(clearTimeout);
+    btReapplyTimersRef.current = [];
+    const applyNow = () => {
+      lastAppliedCodecRef.current = null;
+      const player = playerRef.current;
+      if (player) syncFromPlayerRef.current(player.state);
+    };
+    // Rebind the A2DP proxy first — it can be gone if the BT stack restarted
+    // or BLUETOOTH_CONNECT was only just granted. Failures fall through to
+    // the retries below.
+    BtCodec.connect().catch(() => undefined).then(applyNow, applyNow);
+    btReapplyTimersRef.current = [1500, 3500].map(ms => setTimeout(applyNow, ms));
+  }, []);
+
+  useEffect(() => {
+    let stateSub: { remove(): void } | null = null;
+    let permSub: { remove(): void } | null = null;
+    try {
+      stateSub = SystemUi.onBluetoothState(connected => {
+        if (connected) reapplyBtCodec();
+      });
+    } catch {
+      // Native module unavailable (e.g. iOS) — nothing to re-apply.
+    }
+    try {
+      permSub = DeviceEventEmitter.addListener(BLUETOOTH_PERMISSION_GRANTED_EVENT, reapplyBtCodec);
+    } catch {
+      // Emitter unavailable — permission path simply won't re-trigger.
+    }
+    return () => {
+      stateSub?.remove();
+      permSub?.remove();
+      btReapplyTimersRef.current.forEach(clearTimeout);
+      btReapplyTimersRef.current = [];
+    };
+  }, [reapplyBtCodec]);
 
   const tryHydrateAttachedPlayer = useCallback(
     async (
@@ -552,6 +771,11 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
       AUTOPLAY_STORAGE_KEY,
     );
     if (savedAutoplay !== null) setAutoplayEnabled(savedAutoplay);
+    const savedDataSaver = getItem<boolean>(
+      STORES.SETTINGS,
+      DATA_SAVER_STORAGE_KEY,
+    );
+    if (savedDataSaver !== null) setDataSaverEnabled(savedDataSaver);
 
     const restoredOriginalQueue = savedQueue ?? [];
     const restoredShuffledQueue = savedShuffledQueue ?? [];
@@ -611,6 +835,14 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
           onSongEndedCallbacks.current.forEach(cb => cb());
         });
 
+        // Keep the queue stocked ahead of time so background playback never
+        // runs dry waiting for a queue-end event to trigger a refill.
+        const offTrackChange = player.on('trackChange', () => {
+          maybeTopUpAutoplayRef.current?.(false).catch(err =>
+            console.warn('[AudioPlayer] Autoplay top-up failed:', err),
+          );
+        });
+
         // If this JS instance was recreated while native playback survives,
         // rebuild the wrapper state from native queue/progress + persisted songs.
         const didHydrate = await tryHydrateAttachedPlayer(
@@ -634,6 +866,7 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
         return () => {
           offStateChange();
           offQueueEnd();
+          offTrackChange();
           unsubCastState();
           unsubCastDevices();
           unsubCastSessionStart();
@@ -695,9 +928,11 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
     setItem(STORES.SETTINGS, BIT_PERFECT_STORAGE_KEY, bitPerfectEnabled);
     setItem(STORES.SETTINGS, AUDIO_DEVICE_STORAGE_KEY, audioDevice);
     setItem(STORES.SETTINGS, AUTOPLAY_STORAGE_KEY, autoplayEnabled);
+    setItem(STORES.SETTINGS, DATA_SAVER_STORAGE_KEY, dataSaverEnabled);
   }, [
     audioDevice,
     autoplayEnabled,
+    dataSaverEnabled,
     bitPerfectEnabled,
     exclusiveEnabled,
     gaplessEnabled,
@@ -740,9 +975,20 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
 
   // ── Autoplay ───────────────────────────────────────────────────────────────
   //
-  // When the queue reaches its natural end (repeat "off") and autoplay is
-  // enabled, seed similarity lookups from the ENTIRE current queue and append
-  // the recommended tracks, then keep playing.
+  // Autoplay keeps the queue stocked with recommended tracks two ways:
+  //
+  //   1. Proactive top-up — when upcoming tracks drop to
+  //      AUTOPLAY_TOP_UP_THRESHOLD or fewer, fetch the next batch and append
+  //      it. This runs on track changes and on app foreground/background
+  //      transitions so the native queue is stocked *ahead* of time.
+  //   2. Queue-end fallback — if playback still reaches its natural end
+  //      (repeat "off"), seed similarity lookups from the ENTIRE current
+  //      queue, append the recommended tracks, and keep playing.
+  //
+  // Without (1), the queue only refilled via a JS `queueEnd` event at the
+  // exact moment of exhaustion — which is unreliable while the app is
+  // backgrounded, since JS timers are frozen (Android) or JS is suspended
+  // (iOS without background audio mode).
 
   const autoplayEnabledRef = useRef(autoplayEnabled);
   useEffect(() => {
@@ -759,55 +1005,140 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
     currentStationRef.current = currentStation;
   }, [currentStation]);
 
-  const triggerAutoplay = useCallback(async () => {
-    if (!autoplayEnabledRef.current) return;
-    if (repeatRef.current !== 'off') return;
-    if (currentStationRef.current) return; // never autoplay radio streams
+  // Shared by both paths: fetch recommendations seeded from the whole queue
+  // and append the playable ones. When `advanceToNext` is true (queue-end
+  // path), nudge the player onto the freshly appended first track.
+  const appendAutoplayRecommendations = useCallback(
+    async (advanceToNext: boolean) => {
+      if (autoplayInFlightRef.current) {
+        // A fetch is already running; if playback ran dry waiting for it,
+        // advance as soon as the append finishes.
+        if (advanceToNext) pendingQueueAdvanceRef.current = true;
+        return;
+      }
+      if (!autoplayEnabledRef.current) return;
+      if (repeatRef.current !== 'off') return;
+      if (currentStationRef.current) return; // never autoplay radio streams
+      if (isLocalSong(currentSong)) return; // local files never pull server recommendations
 
-    const player = playerRef.current;
-    if (!player) return;
+      const player = playerRef.current;
+      if (!player) return;
 
-    const activeQueue = shuffle ? shuffledQueue : originalQueue;
-    const current = currentSong ? [currentSong] : [];
-    const seedSongs = current
-      .concat(activeQueue.filter(s => s.id !== currentSong?.id));
-    if (seedSongs.length === 0) return;
+      const activeQueue = shuffle ? shuffledQueue : originalQueue;
+      const current = currentSong ? [currentSong] : [];
+      const seedSongs = current
+        .concat(activeQueue.filter(s => s.id !== currentSong?.id));
+      if (seedSongs.length === 0) return;
 
-    const queueItems = seedSongs.map(song => ({ song, played: true }));
+      const queueItems = seedSongs.map(song => ({ song, played: true }));
 
-    const recommended = await generateAutoplayQueue(queueItems, {
-      count: 10,
-    });
-    if (recommended.length === 0) return;
+      autoplayInFlightRef.current = true;
+      let appended = false;
+      try {
+        const recommended = await generateAutoplayQueue(queueItems, {
+          count: 10,
+        });
+        if (recommended.length === 0) return;
 
-    await runQueueMutation(async () => {
-      const playable = await buildPlayableQueue(recommended);
-      if (playable.length === 0) return;
+        await runQueueMutation(async () => {
+          const playable = await buildPlayableQueue(recommended);
+          if (playable.length === 0) return;
 
-      // Only append those that are actually playable offline
-      const playableIds = new Set(playable.map(p => p.song.id));
-      const filteredRecommended = recommended.filter(r => playableIds.has(r.id));
-      setOriginalQueue(prev => [...prev, ...filteredRecommended]);
-      setShuffledQueue(prev => [...prev, ...filteredRecommended]);
+          // Only append those that are actually playable offline
+          const playableIds = new Set(playable.map(p => p.song.id));
+          const filteredRecommended = recommended.filter(r => playableIds.has(r.id));
+          if (filteredRecommended.length === 0) return;
+          setOriginalQueue(prev => [...prev, ...filteredRecommended]);
+          setShuffledQueue(prev => [...prev, ...filteredRecommended]);
 
-      await player.addToQueue(playable.map(item => item.track));
-      await player.next();
-    });
-  }, [
-    buildPlayableQueue,
-    currentSong,
-    originalQueue,
-    runQueueMutation,
-    shuffle,
-    shuffledQueue,
-  ]);
+          await player.addToQueue(playable.map(item => item.track));
+          appended = true;
+          if (advanceToNext) {
+            await player.next();
+          }
+        });
+      } catch (err) {
+        console.warn('[AudioPlayer] Autoplay failed:', err);
+      } finally {
+        autoplayInFlightRef.current = false;
+        // A queue-end arrived while this fetch was in flight — resume now
+        // that the tracks are appended (only if playback is still ended).
+        if (appended && pendingQueueAdvanceRef.current) {
+          pendingQueueAdvanceRef.current = false;
+          if (player.state.playbackState === 'ended') {
+            player.next().catch(() => undefined);
+          }
+        } else {
+          pendingQueueAdvanceRef.current = false;
+        }
+      }
+    },
+    [
+      buildPlayableQueue,
+      currentSong,
+      originalQueue,
+      runQueueMutation,
+      shuffle,
+      shuffledQueue,
+    ],
+  );
 
+  // Queue-end fallback: playback stopped with nothing next — fill and resume.
   useEffect(() => {
     if (!autoplayEnabled) return;
     return onSongEnded(() => {
-      triggerAutoplay().catch(() => undefined);
+      appendAutoplayRecommendations(true).catch(() => undefined);
     });
-  }, [autoplayEnabled, onSongEnded, triggerAutoplay]);
+  }, [autoplayEnabled, onSongEnded, appendAutoplayRecommendations]);
+
+  // Proactive top-up: if few tracks remain ahead of the current one, fetch
+  // the next batch before the queue runs dry. With `resumeAfterSuspend`, used
+  // when returning to the foreground: if playback ran dry while the app was
+  // suspended (the queue-end event may have been dropped), fill and resume.
+  const maybeTopUpAutoplayQueue = useCallback(
+    async (resumeAfterSuspend = false) => {
+      if (!autoplayEnabledRef.current) return;
+      if (repeatRef.current !== 'off') return;
+      if (currentStationRef.current) return;
+
+      const player = playerRef.current;
+      if (!player) return;
+
+      const { queue: nativeQueue, currentIndex, playbackState } = player.state;
+
+      if (resumeAfterSuspend) {
+        if (playbackState !== 'ended' || nativeQueue.length === 0) return;
+        await appendAutoplayRecommendations(true);
+        return;
+      }
+
+      if (playbackState === 'ended' || playbackState === 'idle') return;
+      const remaining = nativeQueue.length - currentIndex - 1;
+      if (remaining > AUTOPLAY_TOP_UP_THRESHOLD) return;
+
+      await appendAutoplayRecommendations(false);
+    },
+    [appendAutoplayRecommendations],
+  );
+
+  useEffect(() => {
+    maybeTopUpAutoplayRef.current = maybeTopUpAutoplayQueue;
+  }, [maybeTopUpAutoplayQueue]);
+
+  // App lifecycle: top up right as the app is backgrounded (so the native
+  // queue is stocked for background playback) and again when it returns to
+  // the foreground (in case the queue ended while we were suspended).
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'background') {
+        maybeTopUpAutoplayRef.current?.(false).catch(() => undefined);
+      } else if (state === 'active') {
+        maybeTopUpAutoplayRef.current?.(false).catch(() => undefined);
+        maybeTopUpAutoplayRef.current?.(true).catch(() => undefined);
+      }
+    });
+    return () => subscription.remove();
+  }, []);
 
   const seek = useCallback(
     (time: number) => {
@@ -935,18 +1266,30 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
           setError('No playable tracks available offline');
           return;
         }
-        await player.setQueue(
-          playable.map(item => item.track),
-          resolveQueueIndex(playable, activeSongs[index]?.id ?? null),
-          true,
+        const startIndex = resolveQueueIndex(playable, activeSongs[index]?.id ?? null);
+        setTranscodingError(null);
+        setTranscodingRetryAvailable(false);
+        transcodingErrorTrackIdRef.current = null;
+        await validateSelectedTranscode(playable, startIndex);
+        await player.setQueue(playable.map(item => item.track), startIndex, true);
+        // Switch the output format (Bluetooth codec / USB bit-perfect) to the
+        // tapped song right here: the stateChange path only notices the change
+        // whenever a later event happens to carry the new track, so a format
+        // change (e.g. hi-res after a CD-quality song) could be missed or land
+        // mid-playback.
+        applyOutputParamsForSong(
+          playable[startIndex]?.song ?? activeSongs[index] ?? null,
+          playable[startIndex + 1]?.song ?? null,
         );
         // Warm cache for offline: current track in background (RNFS, not fetch streaming)
         warmCache(activeSongs[index]?.id ?? playable[0]?.song.id ?? '');
       });
     },
     [
+      applyOutputParamsForSong,
       buildPlayQueue,
       buildPlayableQueue,
+      validateSelectedTranscode,
       clearStationPlayHistory,
       clearStationSongPollingTimer,
       ensurePlayer,
@@ -978,6 +1321,10 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
           return;
         }
 
+        setTranscodingError(null);
+        setTranscodingRetryAvailable(false);
+        transcodingErrorTrackIdRef.current = null;
+        await validateSelectedTranscode(playable, 0);
         await player.setQueue(
           playable.map(item => item.track),
           0,
@@ -989,6 +1336,7 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
     [
       buildPlayQueue,
       buildPlayableQueue,
+      validateSelectedTranscode,
       clearStationPlayHistory,
       clearStationSongPollingTimer,
       ensurePlayer,
@@ -1008,6 +1356,10 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
         if (playable.length === 0) return;
 
         const index = resolveQueueIndex(playable, songId);
+        setTranscodingError(null);
+        setTranscodingRetryAvailable(false);
+        transcodingErrorTrackIdRef.current = null;
+        await validateSelectedTranscode(playable, index);
         await player.setQueue(
           playable.map(item => item.track),
           index,
@@ -1017,6 +1369,7 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
     },
     [
       buildPlayableQueue,
+      validateSelectedTranscode,
       ensurePlayer,
       originalQueue,
       resolveQueueIndex,
@@ -1061,6 +1414,10 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
 
       const targetId = currentSong?.id ?? nextQueue[0]?.id;
       const index = resolveQueueIndex(playable, targetId);
+      setTranscodingError(null);
+      setTranscodingRetryAvailable(false);
+      transcodingErrorTrackIdRef.current = null;
+      await validateSelectedTranscode(playable, index);
       await player.setQueue(
         playable.map(item => item.track),
         index,
@@ -1069,6 +1426,7 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
     });
   }, [
     buildPlayableQueue,
+    validateSelectedTranscode,
     currentSong,
     ensurePlayer,
     isPlaying,
@@ -1269,7 +1627,7 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
     const fetchSongMetadata = async () => {
       try {
         const response = await fetch(
-          `https://sway.dablulite.dev/api/radio/get-song?url=${encodeURIComponent(
+          `https://sonder.dablulite.dev/api/radio/get-song?url=${encodeURIComponent(
             stationUrl,
           )}`,
         );
@@ -1359,6 +1717,8 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
           setBitPerfectEnabled(settings.bitPerfectEnabled);
         if (settings.autoplayEnabled !== undefined)
           setAutoplayEnabled(settings.autoplayEnabled);
+        if (settings.dataSaverEnabled !== undefined)
+          setDataSaverEnabled(settings.dataSaverEnabled);
         if (settings.audioDevice !== undefined)
           setAudioDevice(settings.audioDevice);
       });
@@ -1366,10 +1726,92 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
     [ensurePlayer, runQueueMutation, shuffle, toggleShuffle],
   );
 
+  const rebuildRemoteQueueForQualityMode = useCallback(async () => {
+    await runQueueMutation(async () => {
+      const player = await ensurePlayer();
+      if (!player || currentStation || isCasting) return;
+
+      const state = player.state;
+      const activeTrack = state.currentTrack;
+      if (
+        !activeTrack ||
+        !currentSong ||
+        currentSong.localFileUri ||
+        !/^https?:\/\//i.test(activeTrack.url) ||
+        (state.playbackState !== 'playing' && state.playbackState !== 'paused')
+      ) {
+        return;
+      }
+
+      const songs = state.queue
+        .map(track => songMapRef.current.get(track.id))
+        .filter((song): song is SubsonicSong => Boolean(song));
+      if (
+        songs.length !== state.queue.length ||
+        !songs.some(song => song.id === activeTrack.id)
+      ) {
+        return;
+      }
+
+      const playable = await buildPlayableQueue(songs);
+      if (playable.length === 0) return;
+      const activeIndex = resolveQueueIndex(playable, activeTrack.id);
+      await validateSelectedTranscode(playable, activeIndex);
+      const position = state.position;
+      const wasPlaying = state.playbackState === 'playing';
+
+      await player.setQueue(
+        playable.map(item => item.track),
+        activeIndex,
+        false,
+      );
+      if (Number.isFinite(position) && position > 0) {
+        await player.seek(position);
+      }
+      if (wasPlaying) await player.play();
+      else await player.pause();
+    });
+  }, [
+    buildPlayableQueue,
+    currentSong,
+    currentStation,
+    ensurePlayer,
+    isCasting,
+    resolveQueueIndex,
+    runQueueMutation,
+    validateSelectedTranscode,
+  ]);
+
+  const previousDataSaverModeRef = useRef(false);
+  useEffect(() => {
+    if (!isInitialized) return;
+    const active = dataSaverEnabled && isMeteredConnection;
+    const previous = previousDataSaverModeRef.current;
+    previousDataSaverModeRef.current = active;
+    if (previous === active) return;
+    rebuildRemoteQueueForQualityMode().catch(error => {
+      console.warn('[AudioPlayer] Failed to refresh quality for network mode:', error);
+    });
+  }, [dataSaverEnabled, isInitialized, isMeteredConnection, rebuildRemoteQueueForQualityMode]);
+
   const getAudioDevices = useCallback(async (): Promise<AudioDevice[]> => {
     try { const devs = await UsbAudio.getUsbDevices(); return devs.map(d=>({id:String(d.id),name:d.name})) } catch { return [] }
   }, []);
-  const refreshDevices = useCallback(async () => {}, []);
+  const refreshDevices = useCallback(async () => {
+    const player = playerRef.current;
+    if (!player) return; // discovery starts automatically when the player is created
+    try {
+      // Bounce discovery so stale entries clear and new devices appear, then
+      // push the current list straight into React state so the UI updates
+      // immediately instead of waiting for the next devices event.
+      await player.castStopDiscovery().catch(() => undefined);
+      await player.castStartDiscovery().catch(() => undefined);
+      const devices = await player.castGetDevices().catch(() => null);
+      if (devices) setCastDevices(devices);
+    } catch {
+      // Cast engine unavailable — the devices event listener still updates us.
+    }
+  }, []);
   const onDevicesChanged = useCallback(
     (cb: (devices: AudioDevice[]) => void) => {
       const sub = UsbAudio.addListener('UsbAudioExclusiveGranted', async () => {
@@ -1407,10 +1849,14 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
         isSeekable,
         isLoading,
         error,
+        transcodingError,
+        transcodingRetryAvailable,
+        retryCurrentTrackOriginal,
         gaplessEnabled,
         exclusiveEnabled,
         bitPerfectEnabled,
         autoplayEnabled,
+        dataSaverEnabled,
         audioDevice,
         play,
         playSong,
@@ -1443,8 +1889,10 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
     [
       isPlaying, currentStation, currentStationSong, stationPlayHistory,
       currentSong, currentSongId, queue, shuffle, repeat, duration, currentTime,
-      isSeekable, isLoading, error, gaplessEnabled, exclusiveEnabled,
-      bitPerfectEnabled, autoplayEnabled, audioDevice, play, playSong, shufflePlay,
+      isSeekable, isLoading, error, transcodingError, transcodingRetryAvailable,
+      retryCurrentTrackOriginal,
+      gaplessEnabled, exclusiveEnabled,
+      bitPerfectEnabled, autoplayEnabled, dataSaverEnabled, audioDevice, play, playSong, shufflePlay,
       playFromQueue, resume, pause, stop, seek, updateSettings, getAudioDevices,
       refreshDevices, onSongEnded, onDevicesChanged, addToQueue, queueNext,
       clearQueue, removeFromQueue, toggleShuffle, setRepeat, playNext, playPrevious,

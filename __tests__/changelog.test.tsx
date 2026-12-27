@@ -200,11 +200,11 @@ describe('App Version Tracking & Changelog', () => {
       expect(allTexts).toContain('Changed');
       expect(allTexts).toContain('Fixed');
 
-      // Find Explore Sway continue button and trigger press
+      // Find Explore Sonder continue button and trigger press
       const pressables = root.findAllByType('Pressable' as any);
       const continueBtn = pressables.find(p => {
         const textNodes = p.findAllByType('Text' as any);
-        return textNodes.some(tn => tn.props.children === 'Explore Sway');
+        return textNodes.some(tn => tn.props.children === 'Explore Sonder');
       });
 
       expect(continueBtn).toBeDefined();

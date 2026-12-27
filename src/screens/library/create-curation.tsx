@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import Text from '../../components/text'
-import { useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronLeft } from 'lucide-react-native'
 import { useAppTheme } from '../../contexts/theme-context'
@@ -9,6 +8,8 @@ import { useCurations } from '../../contexts/curations-context'
 import { useFavourites } from '../../contexts/favourites-context'
 import TailwindGradientView from '../../components/tailwind-gradient-view'
 import { Switch } from 'react-native-paper'
+import { LibraryStackParamList } from '../../types';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 const COLOR_PRESETS = [
   { name: 'Blue', class: 'from-blue-500 to-cyan-500' },
@@ -23,9 +24,8 @@ const COLOR_PRESETS = [
 
 const EMOJI_PRESETS = ['🌊', '☀️', '📚', '🎉', '🎷', '🌍', '🌙', '💪', '🎸', '🎹', '☕', '🏢']
 
-function CreateCurationScreen() {
+function CreateCurationScreen({ navigation }: NativeStackScreenProps<LibraryStackParamList, 'CreateCuration'>) {
   const insets = useSafeAreaInsets()
-  const navigation = useNavigation()
   const { theme: { colors } } = useAppTheme()
   const { collections, createCollection } = useCurations()
   const { favourites } = useFavourites()

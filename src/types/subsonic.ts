@@ -1,11 +1,23 @@
 // Subsonic API Types and Interfaces
+import type { TranscodingDiscovery, TranscodingProfile } from './transcoding';
 
 // Subsonic Credentials Storage
+export type SubsonicServerType = 'generic' | 'navidrome' | (string & {})
+
+export interface SubsonicServerInfo {
+  type: SubsonicServerType
+  serverVersion?: string
+}
+
 export interface SubsonicCredentials {
   username: string
   serverUrl: string
   hashedPassword: string
   passwordSalt: string
+  serverInfo?: SubsonicServerInfo
+  navidromeToken?: string
+  navidromeClientId?: string
+  navidromeTokenRefreshedAt?: number
 }
 
 // Subsonic Stream Command
@@ -75,6 +87,9 @@ export type SubsonicSong = {
   // optional — only present on some songs
   playCount?: number
   played?: string
+  // optional — set for songs that live on the device rather than on a server
+  localFileUri?: string
+  localArtworkUri?: string
 }
 
 export type SubsonicAlbum = {
@@ -151,6 +166,8 @@ export interface SubsonicApiResponse {
   'subsonic-response': {
     status: 'ok' | 'failed'
     version: string
+    type?: string
+    serverVersion?: string
     error?: {
       code: number
       message: string
@@ -235,6 +252,9 @@ export interface ISubsonicService {
   onCredentialsChanged(callback: (status: { configured: boolean; username?: string }) => void): () => void
   hasCredentials(): boolean
   getCredentialsStatus(): Promise<{ configured: boolean; username?: string }>
+  getServerInfo(): SubsonicServerInfo | null
+  getNavidromeToken(): string | null
+  refreshNavidromeToken(): Promise<boolean>
   getAccountKey?(): string | null
   ping(): Promise<SubsonicCommandResult>
 
@@ -264,6 +284,7 @@ export interface ISubsonicService {
   getSongsByGenre(genre: string, count?: number): Promise<SubsonicSong[]>
   getTopSongs(artist: string, count?: number): Promise<SubsonicSong[]>
   getRandomSongs(count?: number): Promise<SubsonicSong[]>
+  getAvatar(): string | null
   reportPlayback(
     songId: string,
     position: number,
@@ -280,8 +301,18 @@ export interface ISubsonicService {
     albumId?: string
   }): Promise<SubsonicCommandResult>
 
+  // Transcoding discovery and playback quality
+  discoverTranscoding(refresh?: boolean): Promise<TranscodingDiscovery>
+  getTranscodingInfo(): TranscodingDiscovery
+  getSelectedTranscodingProfile(): TranscodingProfile | null
+  getSelectedTranscodingProfileId(): string
+  getTranscodingCacheKey(songId: string): string
+  setSelectedTranscodingProfile(profileId: string): boolean
+  onTranscodingChanged(callback: (info: TranscodingDiscovery) => void): () => void
+
   // Utility methods
-  generateStreamUrl(songId: string): string | null
+  generateStreamUrl(songId: string, profile?: TranscodingProfile | null): string | null
+  validateTranscodingStream(songId: string, profile: TranscodingProfile): Promise<{ valid: boolean; message?: string }>
   validateServerUrl(serverUrl: string): boolean
 }
 
@@ -295,6 +326,9 @@ export interface SubsonicAPI {
   ): Promise<SubsonicCommandResult>
   clearCredentials(): Promise<SubsonicCommandResult>
   getCredentialsStatus(): Promise<{ configured: boolean; username?: string }>
+  getServerInfo(): SubsonicServerInfo | null
+  getNavidromeToken(): string | null
+  refreshNavidromeToken(): Promise<boolean>
   getAccountKey?(): string | null
   ping(): Promise<SubsonicCommandResult>
 
@@ -330,12 +364,22 @@ export interface SubsonicAPI {
     albumId?: string
   }): Promise<SubsonicCommandResult>
   stream(songId: string): Promise<SubsonicCommandResult>
-  generateStreamUrl(songId: string): Promise<string | null>
+  generateStreamUrl(songId: string, profile?: TranscodingProfile | null): Promise<string | null>
   reportPlayback(
     songId: string,
     position: number,
     state: 'starting' | 'playing' | 'paused' | 'stopped'
   ): Promise<SubsonicCommandResult>
+
+  // Transcoding discovery and playback quality
+  discoverTranscoding(refresh?: boolean): Promise<TranscodingDiscovery>
+  getTranscodingInfo(): TranscodingDiscovery
+  getSelectedTranscodingProfile(): TranscodingProfile | null
+  getSelectedTranscodingProfileId(): string
+  getTranscodingCacheKey(songId: string): string
+  setSelectedTranscodingProfile(profileId: string): boolean
+  onTranscodingChanged(callback: (info: TranscodingDiscovery) => void): () => void
+  validateTranscodingStream(songId: string, profile: TranscodingProfile): Promise<{ valid: boolean; message?: string }>
 
   // Event listeners
   onCredentialsChanged(
@@ -372,7 +416,7 @@ export interface SubsonicConfig {
 }
 
 export const DEFAULT_SUBSONIC_CONFIG: SubsonicConfig = {
-  clientName: 'Sway Desktop',
+  clientName: 'Sonder Mobile',
   apiVersion: '1.12.0',
   saltLength: 16
 }

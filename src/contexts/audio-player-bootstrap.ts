@@ -2,7 +2,7 @@ import { createAudioPlayer, type AudioPlayer, type CastDevice, type CastState } 
 
 const DEFAULT_PLAYER_VOLUME = 1;
 const DEFAULT_PLAYER_REPEAT = 'off' as const;
-const GLOBAL_AUDIO_PLAYER_STORE_KEY = '__SWAY_AUDIO_PLAYER_STORE__';
+const GLOBAL_AUDIO_PLAYER_STORE_KEY = '__SONDER_AUDIO_PLAYER_STORE__';
 
 type AudioPlayerStore = {
   player: AudioPlayer | null;
@@ -44,7 +44,7 @@ export function getOrCreatePlayer(): Promise<AudioPlayer> {
   } = {
     volume: DEFAULT_PLAYER_VOLUME,
     repeatMode: DEFAULT_PLAYER_REPEAT,
-    // Downloads are managed by Sway. The package cache rejects external local
+    // Downloads are managed by Sonder. The package cache rejects external local
     // files offline and would otherwise duplicate downloads outside our queue.
     cache: { enabled: false },
     onCastStateChange: (s, d) => castStateSubs.forEach(cb => cb(s, d)),
@@ -54,7 +54,7 @@ export function getOrCreatePlayer(): Promise<AudioPlayer> {
   };
   store.promise = createAudioPlayer(
     options,
-    require('./assets/sway-dark.png'),
+    require('../../assets/sonder-dark.png'),
   )
     .then(player => {
       store.player = player;

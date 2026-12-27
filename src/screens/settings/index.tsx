@@ -1,15 +1,16 @@
+import RemoteSettings from './remote';
+import { MonitorSmartphone } from 'lucide-react-native';
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Text from '../../components/text';
 import { useAppTheme } from '../../contexts/theme-context';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, Library, LogOut, Palette, AudioLines, Upload, HardDrive, Info, Sparkles } from 'lucide-react-native';
-import { useNavigation } from '@react-navigation/native';
+import { ChevronLeft, Library, LogOut, Palette, AudioLines, Upload, HardDrive, Info, Sparkles, FolderOpen, Clapperboard } from 'lucide-react-native';
 import Row from '../../components/row';
 import AppearanceSettingsScreen from './appearance';
 import subsonicService from '../../utils/subsonic';
 import { useSubsonic } from '../../contexts/subsonic-context';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { createNativeStackNavigator, NativeStackScreenProps } from '@react-navigation/native-stack';
 import LibrarySettingsScreen from './library';
 import AudioSettingsScreen from './audio';
 import MusicTransfer from './music-transfer';
@@ -18,13 +19,17 @@ import TransferReview from './transfer-review';
 import StorageSettingsScreen from './storage';
 import AboutSettingsScreen from './about';
 import ChangelogScreen from '../changelog';
+import LocalFilesSettingsScreen from './local-files';
+import CanvasSettingsScreen from './canvas';
+import { getFontFamily } from '../../utils/fonts';
+import TouchableScale from '../../components/touchable-scale';
+import { SettingsStackParamList } from '../../types';
 
-function SettingsScreen() {
+function SettingsScreen({ navigation }: NativeStackScreenProps<SettingsStackParamList, "Main">) {
   const {
     theme: { colors },
   } = useAppTheme();
   const insets = useSafeAreaInsets();
-  const navigation = useNavigation();
   const { loggedIn, subsonicEnabled } = useSubsonic();
   const styles = useMemo(
     () =>
@@ -36,8 +41,8 @@ function SettingsScreen() {
         },
         title: {
           fontSize: 32,
-          fontWeight: '100',
           color: colors.text,
+          fontFamily: getFontFamily(700, 'normal', 'instrumentSans'),
         },
         listContent: {
           paddingBottom: insets.bottom + 140,
@@ -53,11 +58,10 @@ function SettingsScreen() {
           minWidth: 0,
         },
         backButton: {
-          padding: 8,
+          padding: 10,
           borderRadius: 64,
           marginRight: 8,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
+          borderColor: colors.line,
           borderWidth: 1,
         },
       }),
@@ -68,39 +72,52 @@ function SettingsScreen() {
     <View style={styles.container}>
       <View
         style={{
-          alignItems: 'flex-start',
+          alignItems: 'center',
+          flexDirection: 'row',
           gap: 8,
           marginBottom: 16,
           marginHorizontal: 16,
         }}
       >
-        <Pressable
+        <TouchableScale
           onPress={() => navigation.goBack()}
           style={styles.backButton}
         >
-          <ChevronLeft size={24} color={colors.text} />
-        </Pressable>
-        <Text style={styles.title}>Settings</Text>
+          <ChevronLeft size={18} color={colors.text} />
+        </TouchableScale>
+        <Text style={styles.title}>settings</Text>
       </View>
-      <Row onPress={() => navigation.navigate('Appearance' as never)}>
+      <Row onPress={() => navigation.navigate('Appearance')}>
         <Palette size={20} color={colors.text} />
         <Text style={{ color: colors.text, fontSize: 18 }}>Appearance</Text>
       </Row>
-      <Row onPress={() => navigation.navigate('Library' as never)}>
+      <Row onPress={() => navigation.navigate('Library')}>
         <Library size={20} color={colors.text} />
         <Text style={{ color: colors.text, fontSize: 18 }}>Library</Text>
       </Row>
-      <Row onPress={() => navigation.navigate('Audio' as never)}>
+      <Row onPress={() => navigation.navigate('LocalFiles')}>
+        <FolderOpen size={20} color={colors.text} />
+        <Text style={{ color: colors.text, fontSize: 18 }}>Local Files</Text>
+      </Row>
+      <Row onPress={() => navigation.navigate('Remote')}>
+        <MonitorSmartphone size={20} color={colors.text} />
+        <Text style={{ color: colors.text, fontSize: 18 }}>Sonder Remote</Text>
+      </Row>
+      <Row onPress={() => navigation.navigate('Audio')}>
         <AudioLines size={20} color={colors.text} />
         <Text style={{ color: colors.text, fontSize: 18 }}>Playback</Text>
       </Row>
+      <Row onPress={() => navigation.navigate('Canvas')}>
+        <Clapperboard size={20} color={colors.text} />
+        <Text style={{ color: colors.text, fontSize: 18 }}>Canvas</Text>
+      </Row>
       {subsonicEnabled && (
         <>
-          <Row onPress={() => navigation.navigate('Storage' as never)}>
+          <Row onPress={() => navigation.navigate('Storage')}>
             <HardDrive size={20} color={colors.text} />
             <Text style={{ color: colors.text, fontSize: 18 }}>Storage</Text>
           </Row>
-          <Row onPress={() => navigation.navigate('Naviload' as never)}>
+          <Row onPress={() => navigation.navigate('Naviload')}>
             <Upload size={20} color={colors.text} />
             <Text style={{ color: colors.text, fontSize: 18 }}>Naviload</Text>
           </Row>
@@ -109,20 +126,20 @@ function SettingsScreen() {
       {subsonicEnabled && loggedIn && (
         <Row
           onPress={() => {
-            navigation.navigate('MusicTransfer' as never);
-          }
-        }>
+            navigation.navigate('MusicTransfer');
+          }}
+        >
           <Library size={20} color={colors.text} />
           <Text style={{ color: colors.text, fontSize: 18 }}>
             Transfer Your Library
           </Text>
         </Row>
       )}
-      <Row onPress={() => navigation.navigate('Changelog' as never)}>
+      <Row onPress={() => navigation.navigate('Changelog')}>
         <Sparkles size={20} color={colors.text} />
         <Text style={{ color: colors.text, fontSize: 18 }}>Changelog</Text>
       </Row>
-      <Row onPress={() => navigation.navigate('About' as never)}>
+      <Row onPress={() => navigation.navigate('About')}>
         <Info size={20} color={colors.text} />
         <Text style={{ color: colors.text, fontSize: 18 }}>About</Text>
       </Row>
@@ -132,7 +149,7 @@ function SettingsScreen() {
             if (loggedIn) {
               subsonicService.clearCredentials();
             } else {
-              navigation.getParent()?.navigate('Login' as never);
+              navigation.getParent()?.navigate('Login');
             }
           }}
         >
@@ -154,7 +171,7 @@ function SettingsScreen() {
   );
 }
 
-const SettingsStackNavigator = createNativeStackNavigator();
+const SettingsStackNavigator = createNativeStackNavigator<SettingsStackParamList>();
 
 function SettingsNavigator() {
   return (
@@ -164,6 +181,7 @@ function SettingsNavigator() {
       }}
     >
       <SettingsStackNavigator.Screen name="Main" component={SettingsScreen} />
+      <SettingsStackNavigator.Screen name="Remote" component={RemoteSettings} />
       <SettingsStackNavigator.Screen
         name="Appearance"
         component={AppearanceSettingsScreen}
@@ -173,8 +191,16 @@ function SettingsNavigator() {
         component={LibrarySettingsScreen}
       />
       <SettingsStackNavigator.Screen
+        name="LocalFiles"
+        component={LocalFilesSettingsScreen}
+      />
+      <SettingsStackNavigator.Screen
         name="Audio"
         component={AudioSettingsScreen}
+      />
+      <SettingsStackNavigator.Screen
+        name="Canvas"
+        component={CanvasSettingsScreen}
       />
       <SettingsStackNavigator.Screen
         name="Storage"

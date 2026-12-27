@@ -3,18 +3,18 @@ import { Alert, FlatList, Pressable, StyleSheet, View } from 'react-native';
 import Text from '../../components/text'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAppTheme } from '../../contexts/theme-context'
-import { useNavigation } from '@react-navigation/native'
 import { FlyoutTrigger, useFlyout } from '../../components/flyout-menu'
 import TextPromptModal from '../../components/text-prompt-modal'
 import { CuratedCollection, useCurations } from '../../contexts/curations-context'
 import { Plus } from 'lucide-react-native'
 import TailwindGradientView from '../../components/tailwind-gradient-view'
+import { LibraryStackParamList } from '../../types';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-function CurationsScreen() {
+function CurationsScreen({ navigation }: NativeStackScreenProps<LibraryStackParamList, 'Curations'>) {
 	const insets = useSafeAreaInsets()
 	const { theme: { colors } } = useAppTheme()
     const { openFlyout } = useFlyout()
-    const navigation = useNavigation()
 	const { collections, isLoading, deleteCollection, updateCollection } = useCurations()
     const [editingCollection, setEditingCollection] = useState<CuratedCollection | null>(null)
     const [draftCollectionName, setDraftCollectionName] = useState('')

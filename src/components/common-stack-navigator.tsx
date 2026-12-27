@@ -1,10 +1,11 @@
-import CommonAdvancedNavigator from "./common-advanced-navigator"
+import CommonAdvancedNavigator, { ScreenComponentType } from "./common-advanced-navigator"
 
-function CommonStackNavigator({ Screen, screenName }: { Screen(): React.JSX.Element, screenName: string }) {
+function CommonStackNavigator({ Screen, screenName, initialParams }: { Screen: ScreenComponentType, screenName: string, initialParams?: any }) {
     return <CommonAdvancedNavigator screens={[
         {
             name: screenName,
             component: Screen,
+            initialParams
         }
     ]} />
 }

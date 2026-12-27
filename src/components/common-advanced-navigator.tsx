@@ -20,7 +20,7 @@ interface RootStackParamList {
   Curation: { pageTitle: string, curation: CuratedCollection }
 }
 
-type ScreenComponentType =
+export type ScreenComponentType =
   | React.ComponentType<{
       route: any;
       navigation: any;

@@ -18,6 +18,8 @@ interface OfflineDownloadState {
   currentAccountKey: string | null;
   lists: Record<string, DownloadedList>;
   songs: Record<string, DownloadedSong>;
+  /** Live transfer progress (0-1) kept out of `songs` to avoid re-renders. */
+  downloadProgress: Record<string, number>;
   settings: OfflineDownloadSettings;
   isInitialized: boolean;
 
@@ -67,20 +69,155 @@ interface OfflineDownloadState {
 
 const SETTINGS_KEY = 'offline-downloads-settings';
 
+// Progress events arrive many times per second per active download. Writing the
+// entire library to MMKV on each event (JSON.stringify + synchronous storage
+// write) blocks the JS thread, and re-rendering every subscriber that often
+// makes the UI stutter. Throttle the store update and coalesce persistence.
+const PROGRESS_UPDATE_INTERVAL_MS = 400;
+const PROGRESS_PERSIST_DELAY_MS = 800;
+
+const lastProgressUpdateAt = new Map<string, number>();
+let progressPersistTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingPersistAccount: string | null = null;
+
 function getAccountStorageKey(accountKey: string): string {
   return `account-data-${accountKey}`;
+}
+
+function persistSnapshot(
+  accountKey: string,
+  lists: Record<string, DownloadedList>,
+  songs: Record<string, DownloadedSong>,
+): void {
+  setItem(STORES.OFFLINE_DOWNLOADS, getAccountStorageKey(accountKey), {
+    lists,
+    songs,
+  });
+}
+
+function cancelPendingProgressPersist(): void {
+  if (progressPersistTimer) {
+    clearTimeout(progressPersistTimer);
+  }
+  progressPersistTimer = null;
+  pendingPersistAccount = null;
+}
+
+/** Persists structural changes immediately, superseding any queued progress save. */
+function persistNow(
+  accountKey: string,
+  lists: Record<string, DownloadedList>,
+  songs: Record<string, DownloadedSong>,
+): void {
+  cancelPendingProgressPersist();
+  persistSnapshot(accountKey, lists, songs);
+}
+
+/**
+ * Coalesces frequent progress saves into one trailing write. The latest store
+ * state is read when the timer fires, so intermediate progress updates are
+ * never serialized.
+ */
+function scheduleProgressPersist(accountKey: string): void {
+  pendingPersistAccount = accountKey;
+  if (progressPersistTimer) return;
+
+  progressPersistTimer = setTimeout(() => {
+    progressPersistTimer = null;
+    const key = pendingPersistAccount;
+    pendingPersistAccount = null;
+    if (!key) return;
+
+    const state = useOfflineDownloadStore.getState();
+    if (state.currentAccountKey !== key) return;
+    persistSnapshot(key, state.lists, state.songs);
+  }, PROGRESS_PERSIST_DELAY_MS);
+  // Keep Jest and any Node-based tooling from being held open by the timer.
+  (progressPersistTimer as { unref?: () => void }).unref?.();
+}
+
+/**
+ * A JS restart kills every transfer, but the persisted snapshot can still say
+ * `downloading`/`pending`. Normalize those records when the account loads and
+ * recompute each list's counters from the songs it actually references, so a
+ * killed session never leaves a download spinning or reporting stale totals.
+ */
+function reconcileDownloadState(
+  lists: Record<string, DownloadedList>,
+  songs: Record<string, DownloadedSong>,
+): {
+  lists: Record<string, DownloadedList>;
+  songs: Record<string, DownloadedSong>;
+  changed: boolean;
+} {
+  let changed = false;
+
+  const nextSongs: Record<string, DownloadedSong> = { ...songs };
+  for (const [songId, song] of Object.entries(nextSongs)) {
+    if (song.status === 'downloading' || song.status === 'pending') {
+      // Partial bytes are discarded on retry, so the progress is reset too.
+      nextSongs[songId] = { ...song, status: 'paused', progress: 0 };
+      changed = true;
+    }
+  }
+
+  const now = Date.now();
+  const nextLists: Record<string, DownloadedList> = { ...lists };
+
+  for (const [listId, list] of Object.entries(nextLists)) {
+    let completedCount = 0;
+    let totalBytes = 0;
+    for (const songId of list.songIds) {
+      const song = nextSongs[songId];
+      if (song?.status === 'completed') {
+        completedCount++;
+        totalBytes += song.fileSize;
+      }
+    }
+
+    const totalCount = list.songIds.length;
+    let status = list.status;
+    if (list.status === 'downloading' || list.status === 'pending') {
+      status = totalCount > 0 && completedCount === totalCount ? 'completed' : 'paused';
+    } else if (list.status === 'completed' && completedCount < totalCount) {
+      // A track went missing or failed, so the collection is no longer fully offline.
+      status = 'paused';
+    }
+
+    if (
+      completedCount !== list.downloadedCount ||
+      totalBytes !== list.totalBytes ||
+      totalCount !== list.totalCount ||
+      status !== list.status
+    ) {
+      nextLists[listId] = {
+        ...list,
+        status,
+        downloadedCount: completedCount,
+        totalCount,
+        totalBytes,
+        updatedAt: now,
+      };
+      changed = true;
+    }
+  }
+
+  return { lists: nextLists, songs: nextSongs, changed };
 }
 
 export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) => ({
   currentAccountKey: null,
   lists: {},
   songs: {},
+  downloadProgress: {},
   settings: {
     cellularAllowed: false,
   },
   isInitialized: false,
 
   initializeForAccount: (accountKey: string | null) => {
+    // A queued progress save belongs to the account being replaced.
+    cancelPendingProgressPersist();
     // Load general settings
     const storedSettings = getItem<OfflineDownloadSettings>(
       STORES.OFFLINE_DOWNLOADS,
@@ -93,6 +230,7 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
         currentAccountKey: null,
         lists: {},
         songs: {},
+        downloadProgress: {},
         settings,
         isInitialized: true,
       });
@@ -105,13 +243,23 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
       songs: Record<string, DownloadedSong>;
     }>(STORES.OFFLINE_DOWNLOADS, getAccountStorageKey(accountKey));
 
+    const reconciled = reconcileDownloadState(
+      storedData?.lists ?? {},
+      storedData?.songs ?? {},
+    );
+
     set({
       currentAccountKey: accountKey,
-      lists: storedData?.lists ?? {},
-      songs: storedData?.songs ?? {},
+      lists: reconciled.lists,
+      songs: reconciled.songs,
+      downloadProgress: {},
       settings,
       isInitialized: true,
     });
+
+    if (reconciled.changed) {
+      persistSnapshot(accountKey, reconciled.lists, reconciled.songs);
+    }
   },
 
   registerList: (listInfo, songsList) => {
@@ -122,6 +270,7 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
     const newSongs: Record<string, DownloadedSong> = { ...songs };
     const songIds: string[] = [];
     let existingCompletedCount = 0;
+    let existingCompletedBytes = 0;
 
     for (const song of songsList) {
       songIds.push(song.id);
@@ -129,10 +278,14 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
 
       if (existing) {
         if (!existing.referencedBy.includes(listInfo.id)) {
-          existing.referencedBy = [...existing.referencedBy, listInfo.id];
+          newSongs[song.id] = {
+            ...existing,
+            referencedBy: [...existing.referencedBy, listInfo.id],
+          };
         }
         if (existing.status === 'completed') {
           existingCompletedCount++;
+          existingCompletedBytes += existing.fileSize;
         }
       } else {
         const audioPath = getAudioFilePath(currentAccountKey, song.id);
@@ -179,7 +332,7 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
       status: isAllCompleted ? 'completed' : 'pending',
       downloadedCount: existingCompletedCount,
       totalCount: songsList.length,
-      totalBytes: existingList?.totalBytes ?? 0,
+      totalBytes: existingCompletedBytes,
       createdAt: existingList?.createdAt ?? now,
       updatedAt: now,
     };
@@ -189,10 +342,7 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
     set({ lists: updatedLists, songs: newSongs });
 
     // Persist
-    setItem(STORES.OFFLINE_DOWNLOADS, getAccountStorageKey(currentAccountKey), {
-      lists: updatedLists,
-      songs: newSongs,
-    });
+    persistNow(currentAccountKey, updatedLists, newSongs);
 
     return { unreferencedSongPaths: [] };
   },
@@ -219,7 +369,10 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
       const existing = updatedSongs[song.id];
       if (existing) {
         if (!existing.referencedBy.includes(listId)) {
-          existing.referencedBy = [...existing.referencedBy, listId];
+          updatedSongs[song.id] = {
+            ...existing,
+            referencedBy: [...existing.referencedBy, listId],
+          };
         }
       } else {
         const audioPath = getAudioFilePath(currentAccountKey, song.id);
@@ -255,10 +408,12 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
       if (!freshIds.has(oldId)) {
         const songRecord = updatedSongs[oldId];
         if (songRecord) {
-          songRecord.referencedBy = songRecord.referencedBy.filter(id => id !== listId);
-          if (songRecord.referencedBy.length === 0) {
+          const referencedBy = songRecord.referencedBy.filter(id => id !== listId);
+          if (referencedBy.length === 0) {
             unreferencedSongPaths.push(songRecord.filePath);
             delete updatedSongs[oldId];
+          } else {
+            updatedSongs[oldId] = { ...songRecord, referencedBy };
           }
         }
       }
@@ -286,10 +441,7 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
 
     set({ lists: updatedLists, songs: updatedSongs });
 
-    setItem(STORES.OFFLINE_DOWNLOADS, getAccountStorageKey(currentAccountKey), {
-      lists: updatedLists,
-      songs: updatedSongs,
-    });
+    persistNow(currentAccountKey, updatedLists, updatedSongs);
 
     return { newSongIds, unreferencedSongPaths };
   },
@@ -307,13 +459,15 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
     for (const songId of existingList.songIds) {
       const songRecord = updatedSongs[songId];
       if (songRecord) {
-        songRecord.referencedBy = songRecord.referencedBy.filter(id => id !== listId);
-        if (songRecord.referencedBy.length === 0) {
+        const referencedBy = songRecord.referencedBy.filter(id => id !== listId);
+        if (referencedBy.length === 0) {
           unreferencedFiles.push({
             audio: songRecord.filePath,
             artwork: songRecord.artworkPath,
           });
           delete updatedSongs[songId];
+        } else {
+          updatedSongs[songId] = { ...songRecord, referencedBy };
         }
       }
     }
@@ -330,10 +484,7 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
 
     set({ lists: updatedLists, songs: updatedSongs });
 
-    setItem(STORES.OFFLINE_DOWNLOADS, getAccountStorageKey(currentAccountKey), {
-      lists: updatedLists,
-      songs: updatedSongs,
-    });
+    persistNow(currentAccountKey, updatedLists, updatedSongs);
 
     return { unreferencedFiles };
   },
@@ -343,21 +494,44 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
     const song = songs[songId];
     if (!song) return;
 
+    const nextFileSize = fileSize ?? song.fileSize;
+    // `fileSize` is expected size metadata (content length), never the running
+    // byte count. Callers only pass it when the value is meaningful, so it can
+    // be stored once instead of churning the persisted song on every tick.
+    const statusChanged = song.status !== status;
+    const sizeChanged = nextFileSize > 0 && song.fileSize !== nextFileSize;
+
+    if (!statusChanged && !sizeChanged) {
+      if (song.progress === progress) return;
+
+      // Live progress lives outside `songs`, so screens that only read song
+      // status do not re-render while bytes are streaming in.
+      const now = Date.now();
+      const lastUpdate = lastProgressUpdateAt.get(songId) ?? 0;
+      if (now - lastUpdate < PROGRESS_UPDATE_INTERVAL_MS) return;
+      lastProgressUpdateAt.set(songId, now);
+
+      set(state => ({
+        downloadProgress: { ...state.downloadProgress, [songId]: progress },
+      }));
+      return;
+    }
+
     const updatedSong: DownloadedSong = {
       ...song,
       progress,
       status,
-      fileSize: fileSize ?? song.fileSize,
+      fileSize: nextFileSize,
     };
 
     const updatedSongs = { ...songs, [songId]: updatedSong };
-    set({ songs: updatedSongs });
+    set(state => ({
+      songs: updatedSongs,
+      downloadProgress: { ...state.downloadProgress, [songId]: progress },
+    }));
 
     if (currentAccountKey) {
-      setItem(STORES.OFFLINE_DOWNLOADS, getAccountStorageKey(currentAccountKey), {
-        lists: get().lists,
-        songs: updatedSongs,
-      });
+      scheduleProgressPersist(currentAccountKey);
     }
   },
 
@@ -379,45 +553,55 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
 
     const updatedSongs = { ...songs, [songId]: updatedSong };
 
-    // Update parent lists completion count, status & artworkPath
+    // Incrementally update parent list counters. Recomputing every list's
+    // songs here made finishing a large playlist quadratic.
+    const wasCompleted = song.status === 'completed';
     const updatedLists = { ...lists };
     for (const listId of song.referencedBy) {
       const parentList = updatedLists[listId];
-      if (parentList) {
-        let completed = 0;
-        let totalSize = 0;
-        for (const sId of parentList.songIds) {
-          const s = sId === songId ? updatedSong : updatedSongs[sId];
-          if (s?.status === 'completed') {
-            completed++;
-            totalSize += s.fileSize;
-          }
-        }
-        updatedLists[listId] = {
-          ...parentList,
-          artworkPath: parentList.artworkPath || artworkPath,
-          downloadedCount: completed,
-          totalBytes: totalSize,
-          status: completed === parentList.totalCount && parentList.totalCount > 0 ? 'completed' : parentList.status,
-          updatedAt: Date.now(),
-        };
-      }
+      if (!parentList) continue;
+
+      const previousBytes = wasCompleted ? song.fileSize : 0;
+      const downloadedCount = Math.min(
+        parentList.totalCount,
+        parentList.downloadedCount + (wasCompleted ? 0 : 1),
+      );
+      const totalBytes = Math.max(
+        0,
+        parentList.totalBytes - previousBytes + fileSize,
+      );
+      const listComplete =
+        parentList.totalCount > 0 &&
+        downloadedCount >= parentList.totalCount;
+
+      updatedLists[listId] = {
+        ...parentList,
+        artworkPath: parentList.artworkPath || artworkPath,
+        downloadedCount,
+        totalBytes,
+        status: listComplete ? 'completed' : parentList.status,
+        updatedAt: Date.now(),
+      };
     }
 
-    set({ songs: updatedSongs, lists: updatedLists });
+    set(state => {
+      const downloadProgress = { ...state.downloadProgress };
+      delete downloadProgress[songId];
+      return { songs: updatedSongs, lists: updatedLists, downloadProgress };
+    });
+    lastProgressUpdateAt.delete(songId);
 
     if (currentAccountKey) {
-      setItem(STORES.OFFLINE_DOWNLOADS, getAccountStorageKey(currentAccountKey), {
-        lists: updatedLists,
-        songs: updatedSongs,
-      });
+      persistNow(currentAccountKey, updatedLists, updatedSongs);
     }
   },
 
   markSongError: (songId, error) => {
-    const { currentAccountKey, songs } = get();
+    const { currentAccountKey, lists, songs } = get();
     const song = songs[songId];
     if (!song) return;
+
+    const wasCompleted = song.status === 'completed';
 
     const updatedSong: DownloadedSong = {
       ...song,
@@ -426,20 +610,41 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
     };
 
     const updatedSongs = { ...songs, [songId]: updatedSong };
-    set({ songs: updatedSongs });
+
+    // A failed re-download of a completed track no longer counts towards its
+    // parent lists, so keep the cached counters honest.
+    let updatedLists = lists;
+    if (wasCompleted) {
+      updatedLists = { ...lists };
+      for (const listId of song.referencedBy) {
+        const parentList = updatedLists[listId];
+        if (!parentList) continue;
+        updatedLists[listId] = {
+          ...parentList,
+          downloadedCount: Math.max(0, parentList.downloadedCount - 1),
+          totalBytes: Math.max(0, parentList.totalBytes - song.fileSize),
+          status: parentList.status === 'completed' ? 'error' : parentList.status,
+          updatedAt: Date.now(),
+        };
+      }
+    }
+
+    set(state => {
+      const downloadProgress = { ...state.downloadProgress };
+      delete downloadProgress[songId];
+      return { songs: updatedSongs, lists: updatedLists, downloadProgress };
+    });
+    lastProgressUpdateAt.delete(songId);
 
     if (currentAccountKey) {
-      setItem(STORES.OFFLINE_DOWNLOADS, getAccountStorageKey(currentAccountKey), {
-        lists: get().lists,
-        songs: updatedSongs,
-      });
+      persistNow(currentAccountKey, updatedLists, updatedSongs);
     }
   },
 
   updateListStatus: (listId, status) => {
     const { currentAccountKey, lists } = get();
     const list = lists[listId];
-    if (!list) return;
+    if (!list || list.status === status) return;
 
     const updatedLists = {
       ...lists,
@@ -448,17 +653,14 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
     set({ lists: updatedLists });
 
     if (currentAccountKey) {
-      setItem(STORES.OFFLINE_DOWNLOADS, getAccountStorageKey(currentAccountKey), {
-        lists: updatedLists,
-        songs: get().songs,
-      });
+      persistNow(currentAccountKey, updatedLists, get().songs);
     }
   },
 
   setListArtworkPath: (listId, artworkPath) => {
     const { currentAccountKey, lists } = get();
     const list = lists[listId];
-    if (!list) return;
+    if (!list || list.artworkPath === artworkPath) return;
 
     const updatedLists = {
       ...lists,
@@ -467,21 +669,21 @@ export const useOfflineDownloadStore = create<OfflineDownloadState>((set, get) =
     set({ lists: updatedLists });
 
     if (currentAccountKey) {
-      setItem(STORES.OFFLINE_DOWNLOADS, getAccountStorageKey(currentAccountKey), {
-        lists: updatedLists,
-        songs: get().songs,
-      });
+      persistNow(currentAccountKey, updatedLists, get().songs);
     }
   },
 
   clearAccountDownloads: (accountKey) => {
+    cancelPendingProgressPersist();
     deleteItem(STORES.OFFLINE_DOWNLOADS, getAccountStorageKey(accountKey));
     if (get().currentAccountKey === accountKey) {
       set({
         currentAccountKey: null,
         lists: {},
         songs: {},
+        downloadProgress: {},
       });
+      lastProgressUpdateAt.clear();
     }
   },
 

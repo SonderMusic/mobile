@@ -1,8 +1,8 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
 
 export type MainTabParamList = {
-  Home: undefined;
-  Library: undefined;
+  Home: NavigatorScreenParams<HomeStackParamList>;
+  Library: NavigatorScreenParams<LibraryStackParamList>;
   Search: undefined;
 };
 
@@ -14,6 +14,10 @@ export type CommonStackParamList = {
   Playlist: { pageTitle: string; playlist: any };
   Curation: { pageTitle: string; curation: any };
   Login: undefined;
+};
+
+export type HomeStackParamList = CommonStackParamList & {
+  HomeMain: undefined;
 };
 
 export type LibraryStackParamList = CommonStackParamList & {
@@ -28,6 +32,7 @@ export type LibraryStackParamList = CommonStackParamList & {
   CreateCuration: undefined;
   CreateStation: undefined;
   Downloads: undefined;
+  UploadSongs: undefined
 };
 
 export type SetupStackParamList = {
@@ -35,13 +40,17 @@ export type SetupStackParamList = {
   SelectCountry: undefined;
   SelectExperience: undefined;
   SetupSubsonic: undefined;
+  LocalMedia: undefined;
 };
 
 export type SettingsStackParamList = {
   Main: undefined;
   Appearance: undefined;
   Library: undefined;
+  LocalFiles: undefined;
   Audio: undefined;
+  Remote: undefined;
+  Canvas: undefined;
   Storage: undefined;
   Naviload: undefined;
   MusicTransfer: undefined;

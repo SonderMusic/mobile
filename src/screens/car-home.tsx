@@ -1,14 +1,9 @@
 /* eslint-disable react/no-unstable-nested-components */
 import { useEffect, useMemo, useState } from 'react';
 import { Image, Pressable, StatusBar, StyleSheet, View } from 'react-native';
-import Text from '../components/text';
 import { SystemUi, NetworkType } from '../utils/systemUi';
 import { useAppTheme } from '../contexts/theme-context';
 import { useNavigation } from '@react-navigation/native';
-import {
-  createBottomTabNavigator,
-  BottomTabBarProps,
-} from '@react-navigation/bottom-tabs';
 import {
   Battery,
   BatteryLow,
@@ -23,86 +18,9 @@ import {
 } from 'lucide-react-native';
 import NowPlaying from './carhome/now-playing';
 import subsonicService from '../utils/subsonic';
+import { getLocalArtworkUri } from '../utils/local-media';
 import { useAudioPlayer } from '../contexts/audio-player-context';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-const Tab = createBottomTabNavigator();
-
-function CarNavRail({
-  state,
-  navigation,
-}: BottomTabBarProps) {
-  const {
-    theme: { colors },
-  } = useAppTheme();
-
-  const styles = useMemo(
-    () =>
-      StyleSheet.create({
-        navRail: {
-          height: "100%",
-          flexDirection: 'column',
-          alignItems: 'center',
-          paddingVertical: 76,
-          gap: 8,
-          width: 160,
-        },
-        navTab: {
-          padding: 12,
-          marginLeft: 8,
-          width: 160,
-          borderColor: 'transparent',
-          borderRadius: 8
-        },
-        navTabActive: {
-          backgroundColor: colors.background,
-          borderColor: colors.textMuted,
-        },
-        navDot: {
-          textAlign: "center",
-          fontSize: 16,
-          fontWeight: "800",
-          textTransform: "uppercase",
-          color: colors.textMuted,
-        },
-      }),
-    [colors],
-  );
-
-  return (
-    <View style={styles.navRail}>
-      {state.routes.map((route, index) => {
-        const isFocused = state.index === index;
-        const onPress = () => {
-          const event = navigation.emit({
-            type: 'tabPress',
-            target: route.key,
-            canPreventDefault: true,
-          });
-
-          if (!isFocused && !event.defaultPrevented) {
-            navigation.navigate(route.name, route.params);
-          }
-        };
-
-        return (
-          <Pressable
-            key={route.key}
-            style={[styles.navTab, isFocused && styles.navTabActive]}
-            onPress={onPress}
-          >
-            <Text
-              style={[
-                styles.navDot,
-                isFocused && { color: colors.primary },
-              ]}
-            >{route.name}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
 
 function CarHomeScreen() {
   const {
@@ -116,8 +34,12 @@ function CarHomeScreen() {
   const { currentSong, currentStationSong, currentStation } = useAudioPlayer()
 
   const coverUrl = useMemo(() => {
-    if (currentSong?.coverArt) {
-      return subsonicService.getCoverArtUrl(currentSong.coverArt);
+    if (currentSong) {
+      const localCover = getLocalArtworkUri(currentSong);
+      if (localCover) return localCover;
+      if (currentSong.coverArt) {
+        return subsonicService.getCoverArtUrl(currentSong.coverArt);
+      }
     }
 
     if (currentStationSong) return currentStationSong.albumArt.imageUrl;

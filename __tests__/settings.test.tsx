@@ -213,15 +213,15 @@ it.each([
     expect(svg.props.height).toBe('100%');
     const logo = renderer.root
       .findAllByType('View' as React.ElementType)
-      .find(node => node.props.accessibilityLabel === 'Sway Music')!;
+      .find(node => node.props.accessibilityLabel === 'Sonder')!;
     expect(logo.props.accessibilityRole).toBe('image');
     expect(logo.props.style.aspectRatio).toBe(1513 / 334);
   },
 );
 
 it.each([
-  ['Terms of Service', 'https://sway.dablulite.dev/tos'],
-  ['Privacy Policy', 'https://sway.dablulite.dev/privacy'],
+  ['Terms of Service', 'https://sonder.dablulite.dev/tos'],
+  ['Privacy Policy', 'https://sonder.dablulite.dev/privacy'],
 ])('opens %s in the browser', async (label, url) => {
   await mount(<AboutSettingsScreen />);
   expect(pressable(label).props.accessibilityRole).toBe('link');
@@ -235,7 +235,7 @@ it('reports link-opening failures', async () => {
   await act(() => pressable('Privacy Policy').props.onPress());
   expect(Alert.alert).toHaveBeenCalledWith(
     'Unable to open link',
-    expect.stringContaining('https://sway.dablulite.dev/privacy'),
+    expect.stringContaining('https://sonder.dablulite.dev/privacy'),
   );
 });
 

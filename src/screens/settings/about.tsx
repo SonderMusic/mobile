@@ -4,14 +4,15 @@ import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, ExternalLink } from 'lucide-react-native';
 import Text from '../../components/text';
-import SwayWordmark from '../../components/sway-wordmark';
 import { Alert } from '../../components/custom-alert-api';
 import { useAppTheme } from '../../contexts/theme-context';
 import { version } from '../../../package.json';
+import Wordmark from '../../components/wordmark';
+import { getFontFamily } from '../../utils/fonts';
 
 const policies = [
-  { label: 'Terms of Service', url: 'https://sway.dablulite.dev/tos' },
-  { label: 'Privacy Policy', url: 'https://sway.dablulite.dev/privacy' },
+  { label: 'Terms of Service', url: 'https://sonder.dablulite.dev/tos' },
+  { label: 'Privacy Policy', url: 'https://sonder.dablulite.dev/privacy' },
 ];
 
 async function openPolicy(url: string) {
@@ -70,12 +71,11 @@ export default function AboutSettingsScreen() {
         wordmark: {
           width: '100%',
           maxWidth: 280,
-          aspectRatio: 1513 / 334,
         },
         body: {
           fontSize: 15,
-          lineHeight: 22,
           color: colors.textMuted,
+          fontFamily: getFontFamily('regular', 'normal', 'unbounded'),
         },
         link: {
           flexDirection: 'row',
@@ -113,20 +113,17 @@ export default function AboutSettingsScreen() {
           <View
             accessible
             accessibilityRole="image"
-            accessibilityLabel="Sway Music"
+            accessibilityLabel="Sonder"
             style={styles.wordmark}
           >
-            <SwayWordmark
-              variant={resolvedTheme === 'dark' ? 'light' : 'dark'}
+            <Wordmark
+              color={colors.text}
               width="100%"
-              height="100%"
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
             />
           </View>
 
           <Text style={styles.body}>
-            Your music and internet radio in one place.
+            your music, from your own server.
           </Text>
         </View>
         {policies.map(({ label, url }) => (

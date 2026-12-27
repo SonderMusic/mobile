@@ -1,6 +1,5 @@
 import { useOfflineDownloadStore } from '../stores/offline-downloads-store';
 import { downloadManager } from '../services/download-manager';
-import { toLocalImageUri } from '../utils/offline-paths';
 import { useNavigation } from '@react-navigation/native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
@@ -49,7 +48,6 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
         imageContainer: {
           width: '100%',
           aspectRatio: 1,
-          borderRadius: 12,
           overflow: 'hidden',
           backgroundColor: colors.secondLayerThin,
           position: 'relative',
@@ -65,14 +63,14 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
         },
         title: {
           color: colors.text,
-          fontSize: 12,
-          fontWeight: '600',
+          fontSize: 14,
+          fontWeight: '700',
           marginTop: 10,
         },
         artists: {
           color: colors.text,
-          opacity: 0.65,
-          fontSize: 12,
+          opacity: 0.58,
+          fontSize: 13,
           marginTop: 2,
         },
       }),

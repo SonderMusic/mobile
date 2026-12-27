@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import Text from '../../components/text'
-import { useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronLeft } from 'lucide-react-native'
 import { useAppTheme } from '../../contexts/theme-context'
 import { usePlaylists } from '../../contexts/playlists-context'
+import { LibraryStackParamList } from '../../types';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 function parseSongIds(value: string): string[] {
   return value
@@ -14,9 +15,8 @@ function parseSongIds(value: string): string[] {
     .filter(Boolean)
 }
 
-function CreatePlaylistScreen() {
+function CreatePlaylistScreen({ navigation }: NativeStackScreenProps<LibraryStackParamList, 'CreatePlaylist'>) {
   const insets = useSafeAreaInsets()
-  const navigation = useNavigation()
   const { theme: { colors } } = useAppTheme()
   const { createPlaylist } = usePlaylists()
 

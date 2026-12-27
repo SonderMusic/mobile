@@ -98,7 +98,7 @@ export async function fetchLyricsLRCLIB(artist: string, title: string): Promise<
       `https://lrclib.net/api/get?artist_name=${encodeURIComponent(cleanArtist)}&track_name=${encodeURIComponent(cleanTitle)}`,
       {
         headers: {
-          "User-Agent": "SwayMusic/1.0.0 (https://git.dablulite.dev/swaymusic)"
+          "User-Agent": "Sonder/1.0.0 (https://github.com/SonderMusic/mobile)"
         }
       }
     )
@@ -109,7 +109,7 @@ export async function fetchLyricsLRCLIB(artist: string, title: string): Promise<
         `https://lrclib.net/api/get?artist_name=${encodeURIComponent(artist)}&track_name=${encodeURIComponent(title)}`,
         {
           headers: {
-            "User-Agent": "SwayMusic/1.0.0 (https://git.dablulite.dev/swaymusic)"
+            "User-Agent": "Sonder/1.0.0 (https://github.com/SonderMusic/mobile)"
           }
         }
       )
@@ -288,6 +288,25 @@ export async function fetchAlbumArtDeezer(artist: string, title: string): Promis
   }
 }
 
+// The player, visible queue rows and lyrics can request the same cover together.
+const artworkCache = new Map<string, { expires: number; result: Promise<AlbumArtResult> }>()
+
+export function lookupArtwork(artist: string, title: string) {
+  const key = JSON.stringify([artist, title])
+  const cached = artworkCache.get(key)
+  if (cached && cached.expires > Date.now()) return cached.result
+
+  const result = fetchAlbumArt(artist, title).then(art =>
+    art.imageUrl ? art : fetchAlbumArtDeezer(artist, title)
+  )
+  if (artworkCache.size >= 150) {
+    const oldest = artworkCache.keys().next().value
+    if (oldest !== undefined) artworkCache.delete(oldest)
+  }
+  artworkCache.set(key, { expires: Date.now() + CACHE_DURATION, result })
+  return result
+}
+
 /**
  * Fetch both lyrics and album art with fallbacks
  */
@@ -317,21 +336,12 @@ export async function fetchTrackData(
   }
 
   // Fetch lyrics and album art in parallel
-  const [lyricsResult, albumArtResult] = await Promise.all([
+  const [lyricsResult, albumArt] = await Promise.all([
     fetchLyrics(track.artist, track.title),
-    fetchAlbumArt(track.artist, track.title)
+    lookupArtwork(track.artist, track.title)
   ])
 
-  // If iTunes didn't find album art, try Deezer as fallback
-  let finalAlbumArt = albumArtResult
-  if (!albumArtResult.imageUrl) {
-    const deezerArt = await fetchAlbumArtDeezer(track.artist, track.title)
-    if (deezerArt.imageUrl) {
-      finalAlbumArt = deezerArt
-    }
-  }
-
-  return { track, lyrics: lyricsResult, albumArt: finalAlbumArt }
+  return { track, lyrics: lyricsResult, albumArt }
 }
 
 // Cache for track data to avoid repeated API calls

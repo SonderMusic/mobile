@@ -1,33 +1,48 @@
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import NetInfo, { useNetInfo } from '@react-native-community/netinfo';
 import Text from '../components/text';
 import { SubsonicAlbum } from '../types/subsonic';
 import subsonicService from '../utils/subsonic';
-import { useNavigation } from '@react-navigation/native';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSubsonic } from '../contexts/subsonic-context';
 import { AlbumCarousel } from '../components/album-carousel';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppSetup } from '../contexts/app-setup-context';
-import { Cog, Car, WifiOff } from 'lucide-react-native';
+import { connect, disconnect, useRemote } from '../stores/sonder-remote';
+import { MonitorSmartphone, Smartphone, Monitor, Check, Plus, Cog, Car, WifiOff, ChevronDown, LogOut } from 'lucide-react-native';
 import CommonStackNavigator from '../components/common-stack-navigator';
 import { useAppTheme } from '../contexts/theme-context';
 import { useHistory } from '../contexts/history-context';
 import { Station } from 'radio-browser-api';
 import { FeaturedAlbum } from '../components/featured-album';
-import { getGreeter, getGreeting } from '../utils/greeting';
+import { getGreeting } from '../utils/greeting';
 import { StationCarousel } from '../components/station-carousel';
 import { FeaturedStation } from '../components/featured-station';
+import { HomeStackParamList } from '../types';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useFlyout } from '../components/flyout-menu';
+import TouchableScale from '../components/touchable-scale';
+import { Alert } from '../components/custom-alert-api';
+import radioApi from '../utils/radio-api';
 
 type ExtendedAlbum = SubsonicAlbum & { title: string };
 
-function HomeScreenInternal() {
+function HomeScreenInternal({
+  navigation,
+}: NativeStackScreenProps<HomeStackParamList, 'HomeMain'>) {
   const { subsonicEnabled, loggedIn } = useSubsonic();
-  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const {
     theme: { colors },
-    resolvedTheme: currentTheme
+    resolvedTheme: currentTheme,
   } = useAppTheme();
   const { selectedCountry } = useAppSetup();
   const { getRecentStations } = useHistory();
@@ -37,6 +52,76 @@ function HomeScreenInternal() {
   const offline = isConnected === false || isInternetReachable === false;
   const [retrying, setRetrying] = useState(false);
   const retryInFlight = useRef(false);
+  const { openFlyout } = useFlyout();
+  const [userAvatar, setUserAvatar] = useState<string | null>(null);
+
+  const activeDesktop = useRemote(s => s.session?.desktop);
+  const desktops = useRemote(s => s.desktops);
+  const connecting = useRemote(s => s.connecting);
+  const openRemote = () => openFlyout({
+    title: 'Connect to',
+    subtitle: activeDesktop?.name ?? 'This phone',
+    actions: [
+      {
+        id: 'phone', label: 'This phone',
+        icon: activeDesktop ? Smartphone : Check,
+        onPress: disconnect,
+      },
+      ...desktops.map(desktop => ({
+        id: desktop.origin,
+        label: desktop.name + (desktop.guest ? ' · Guest' : ''),
+        icon: desktop === activeDesktop ? Check : Monitor,
+        onPress: () => { if (desktop !== activeDesktop) connect(desktop); },
+      })),
+      {
+        id: 'pair', label: 'Pair a desktop', icon: Plus,
+        onPress: () => navigation.getParent()?.getParent()?.navigate('Settings', {screen: 'Remote', initial: false}),
+      },
+    ],
+  });
+
+  const openUserFlyout = useCallback(() => {
+    openFlyout({
+      coverUrl: subsonicService.getAvatar() || undefined,
+      title: subsonicService.username || 'Guest',
+      subtitle: subsonicEnabled ? 'Subsonic User' : 'Not Connected',
+      actions: [
+        {
+          label: 'Settings',
+          id: 'open-settings',
+          icon: Cog,
+          onPress: () => {
+            navigation.getParent()?.getParent()?.navigate('Settings');
+          },
+        },
+        ...(subsonicEnabled && loggedIn
+          ? [
+              {
+                label: 'Logout',
+                id: 'logout',
+                destructive: true,
+                icon: LogOut,
+                onPress: async () => {
+                  Alert.alert('Logout', 'Are you sure you want to logout?', [
+                    {
+                      text: 'Cancel',
+                      style: 'cancel',
+                    },
+                    {
+                      text: 'Logout',
+                      style: 'destructive',
+                      onPress: async () => {
+                        await subsonicService.clearCredentials();
+                      },
+                    },
+                  ]);
+                },
+              },
+            ]
+          : []),
+      ],
+    });
+  }, [navigation, openFlyout]);
 
   const retryConnection = useCallback(async () => {
     if (retryInFlight.current) return;
@@ -64,7 +149,6 @@ function HomeScreenInternal() {
         root: {
           flex: 1,
           backgroundColor: colors.background,
-          paddingTop: insets.top
         },
         offlineContainer: {
           flex: 1,
@@ -100,32 +184,26 @@ function HomeScreenInternal() {
           fontWeight: '600',
         },
         greeting: {
-          color:
-            currentTheme === 'dark'
-              ? 'rgba(255, 255, 255, 0.4)'
-              : 'rgba(0, 0, 0, 0.4)',
-          fontSize: 12,           // text-xs
-          fontWeight: '600',      // font-semibold
-          letterSpacing: 1.2,     // tracking-widest (0.1em × 12px)
+          color: colors.textMuted,
+          fontSize: 12, // text-xs
+          fontWeight: '600', // font-semibold
+          letterSpacing: 1.2, // tracking-widest (0.1em × 12px)
           textTransform: 'uppercase',
-          marginBottom: 4
+          marginBottom: 4,
         },
         greeter: {
-          color:
-            currentTheme === 'dark'
-              ? 'rgba(255, 255, 255)'
-              : 'rgba(0, 0, 0)',
-          fontSize: 24,
-          lineHeight: 32,
-          fontWeight: '600',
+          color: colors.text,
+          fontSize: 18,
+          fontWeight: '700',
           flex: 1,
           flexShrink: 1,
           minWidth: 0,
+          width: '50%',
         },
         container: {
           paddingBottom: insets.bottom + 160,
           paddingHorizontal: 20,
-          gap: 32
+          gap: 24,
         },
         headerContainer: {
           position: 'absolute',
@@ -189,14 +267,47 @@ function HomeScreenInternal() {
           fontSize: 16,
         },
         greetingWrapper: {
-          flexDirection: "row",
-          justifyContent: "space-between",
-          alignItems: "flex-start",
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'center',
           gap: 8,
-          width: "100%",
-          maxWidth: "100%",
-          minWidth: 0
-        }
+          width: '100%',
+          maxWidth: '100%',
+          minWidth: 0,
+          position: 'absolute',
+          top: insets.top,
+          left: 16,
+          right: 16,
+          zIndex: 1000,
+        },
+        mostPlayedGrid: {
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          gap: 8,
+          justifyContent: 'space-between',
+          marginHorizontal: -8,
+        },
+        mostPlayedItem: {
+          width: '48.5%', // Ensures 2 columns with room for the 8px gap
+          minWidth: 0,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+          borderWidth: 1,
+          borderColor: colors.line,
+          overflow: 'hidden',
+        },
+        mostPlayedCover: {
+          aspectRatio: 1,
+          overflow: 'hidden',
+        },
+        mostPlayedText: {
+          color: colors.text,
+          flex: 1,
+          paddingRight: 8,
+          fontSize: 14,
+          fontWeight: '500',
+        },
       }),
     [insets, colors, currentTheme],
   );
@@ -258,13 +369,16 @@ function HomeScreenInternal() {
   const fetchTrendingStations = useCallback(
     async (offset: number, limit: number) => {
       try {
-        const response = await fetch(
-          `https://sway.dablulite.dev/api/radio/search?limit=${limit}&offset=${offset}&order=clicktrend&reverse=true`,
-        );
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.json();
+        const res = await radioApi.searchStations({
+          order: 'clickTrend',
+          limit,
+          offset,
+          countryCode: selectedCountry || undefined,
+        });
+        return res;
       } catch (error) {
-        throw error;
+        console.error(error);
+        return [];
       }
     },
     [],
@@ -274,13 +388,17 @@ function HomeScreenInternal() {
   const fetchRecentlyAdded = useCallback(
     async (offset: number, limit: number) => {
       try {
-        const response = await fetch(
-          `https://sway.dablulite.dev/api/radio/search?limit=${limit}&offset=${offset}&order=changetimestamp&reverse=true`,
-        );
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.json();
+        const res = await radioApi.searchStations({
+          // @ts-ignore - expected
+          order: 'changeTimestamp',
+          limit,
+          offset,
+          countryCode: selectedCountry || undefined,
+        });
+        return res;
       } catch (error) {
-        throw error;
+        console.error(error);
+        return [];
       }
     },
     [],
@@ -289,13 +407,16 @@ function HomeScreenInternal() {
   const fetchTopLocalStations = useCallback(
     async (offset: number, limit: number) => {
       try {
-        const response = await fetch(
-          `https://sway.dablulite.dev/api/radio/search?limit=${limit}&offset=${offset}&order=clickcount&reverse=true&countrycode=${selectedCountry}`,
-        );
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.json();
+        const res = await radioApi.searchStations({
+          order: 'clickCount',
+          limit,
+          offset,
+          countryCode: selectedCountry || undefined,
+        });
+        return res;
       } catch (error) {
-        throw error;
+        console.error(error);
+        return [];
       }
     },
     [selectedCountry],
@@ -304,13 +425,17 @@ function HomeScreenInternal() {
   const fetchTopMusicStations = useCallback(
     async (offset: number, limit: number) => {
       try {
-        const response = await fetch(
-          `https://sway.dablulite.dev/api/radio/search?limit=${limit}&offset=${offset}&order=clickcount&reverse=true&countrycode=${selectedCountry}&tag=music`,
-        );
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.json();
+        const res = await radioApi.searchStations({
+          order: 'clickCount',
+          limit,
+          offset,
+          countryCode: selectedCountry || undefined,
+          tag: 'music',
+        });
+        return res;
       } catch (error) {
-        throw error;
+        console.error(error);
+        return [];
       }
     },
     [selectedCountry],
@@ -319,13 +444,17 @@ function HomeScreenInternal() {
   const fetchLocalPopStations = useCallback(
     async (offset: number, limit: number) => {
       try {
-        const response = await fetch(
-          `https://sway.dablulite.dev/api/radio/search?limit=${limit}&offset=${offset}&order=clickcount&reverse=true&countrycode=${selectedCountry}&tag=pop`,
-        );
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.json();
+        const res = await radioApi.searchStations({
+          order: 'clickCount',
+          limit,
+          offset,
+          countryCode: selectedCountry || undefined,
+          tag: 'pop',
+        });
+        return res;
       } catch (error) {
-        throw error;
+        console.error(error);
+        return [];
       }
     },
     [selectedCountry],
@@ -334,43 +463,36 @@ function HomeScreenInternal() {
   const fetchLocalNewsStations = useCallback(
     async (offset: number, limit: number) => {
       try {
-        const response = await fetch(
-          `https://sway.dablulite.dev/api/radio/search?limit=${limit}&offset=${offset}&order=clickcount&reverse=true&countrycode=${selectedCountry}&tag=news`,
-        );
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.json();
+        const res = await radioApi.searchStations({
+          order: 'clickCount',
+          limit,
+          offset,
+          countryCode: selectedCountry || undefined,
+          tag: 'news',
+        });
+        return res;
       } catch (error) {
-        throw error;
+        console.error(error);
+        return [];
       }
     },
     [selectedCountry],
   );
 
-  const fetchTopNewsStations = useCallback(
-    async (offset: number, limit: number) => {
-      try {
-        const response = await fetch(
-          `https://sway.dablulite.dev/api/radio/search?limit=${limit}&offset=${offset}&order=clickcount&reverse=true&tag=news`,
-        );
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.json();
-      } catch (error) {
-        throw error;
-      }
-    },
-    [],
-  );
-
   const fetchTopRockStations = useCallback(
     async (offset: number, limit: number) => {
       try {
-        const response = await fetch(
-          `https://sway.dablulite.dev/api/radio/search?limit=${limit}&offset=${offset}&order=clickcount&reverse=true&tag=rock&countrycode=${selectedCountry}`,
-        );
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.json();
+        const res = await radioApi.searchStations({
+          order: 'clickCount',
+          limit,
+          offset,
+          tag: 'rock',
+          countryCode: selectedCountry || undefined,
+        });
+        return res;
       } catch (error) {
-        throw error;
+        console.error(error);
+        return [];
       }
     },
     [selectedCountry],
@@ -379,17 +501,65 @@ function HomeScreenInternal() {
   const fetchTopSportsStations = useCallback(
     async (offset: number, limit: number) => {
       try {
-        const response = await fetch(
-          `https://sway.dablulite.dev/api/radio/search?limit=${limit}&offset=${offset}&order=clickcount&reverse=true&tag=sports&countrycode=${selectedCountry}`,
-        );
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.json();
+        const res = await radioApi.searchStations({
+          order: 'clickCount',
+          limit,
+          offset,
+          tag: 'sports',
+          countryCode: selectedCountry || undefined,
+        });
+        return res;
       } catch (error) {
-        throw error;
+        console.error(error);
+        return [];
       }
     },
     [selectedCountry],
   );
+
+  const [mostPlayedAlbums, setMostPlayedAlbums] = useState<ExtendedAlbum[]>([]);
+
+  useEffect(() => {
+    let ignore = false;
+    const fetchInitialMostPlayed = async () => {
+      const albums = await fetchMostPlayedAlbums(0, 8);
+      if (!ignore) setMostPlayedAlbums(albums || []);
+    };
+
+    if (subsonicEnabled && loggedIn) {
+      fetchInitialMostPlayed();
+    }
+    return () => {
+      ignore = true;
+    };
+  }, [subsonicEnabled, loggedIn]);
+
+  useEffect(() => {
+    if (!subsonicEnabled) {
+      setUserAvatar(null);
+      return;
+    }
+
+    async function fetchUserAvatar() {
+      try {
+        const avatarUrl = subsonicService.getAvatar();
+        setUserAvatar(avatarUrl);
+      } catch (err) {
+        console.error('Failed to fetch user avatar:', err);
+      }
+    }
+    fetchUserAvatar();
+
+    const unsubscribe = subsonicService.onCredentialsChanged(status => {
+      if (status.configured) {
+        fetchUserAvatar();
+      } else setUserAvatar(null);
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [subsonicEnabled]);
 
   if (offline) {
     return (
@@ -408,8 +578,12 @@ function HomeScreenInternal() {
             onPress={retryConnection}
             style={[styles.retryButton, { opacity: retrying ? 0.6 : 1 }]}
           >
-            {retrying && <ActivityIndicator size="small" color={colors.background} />}
-            <Text style={styles.retryText}>{retrying ? 'Retrying…' : 'Retry'}</Text>
+            {retrying && (
+              <ActivityIndicator size="small" color={colors.background} />
+            )}
+            <Text style={styles.retryText}>
+              {retrying ? 'Retrying…' : 'Retry'}
+            </Text>
           </Pressable>
         </View>
       </View>
@@ -419,61 +593,105 @@ function HomeScreenInternal() {
   return (
     <View style={styles.root}>
       <ScrollView
-        contentContainerStyle={[
-          styles.container,
-          { paddingTop: 8 },
-        ]}
+        contentContainerStyle={[styles.container]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
             tintColor={colors.textMuted}
-            progressBackgroundColor={colors.background}
-            colors={[colors.primary]}
+            progressBackgroundColor={colors.secondLayer}
+            colors={[colors.text]}
           />
         }
         scrollEventThrottle={16}
       >
         <View style={styles.greetingWrapper}>
+          <TouchableScale
+            style={[
+              styles.settingsButton,
+              subsonicEnabled && loggedIn
+                ? { padding: 0, flexDirection: 'row', alignItems: 'center' }
+                : {},
+            ]}
+            onPress={openUserFlyout}
+          >
+            {subsonicEnabled && loggedIn ? (
+              <>
+                <Image src={userAvatar || undefined} width={40} height={40} />
+                <ChevronDown
+                  size={16}
+                  color={colors.text}
+                  style={{ margin: 8 }}
+                />
+              </>
+            ) : (
+              <Cog size={24} color={colors.text} />
+            )}
+          </TouchableScale>
           <View style={{ minWidth: 0, flexShrink: 1, flex: 1 }}>
-            <Text numberOfLines={1} style={styles.greeting}>
-              {getGreeting(subsonicService.username || "Guest")}
-            </Text>
-            <Text style={styles.greeter}>
-              {getGreeter()}
+            <Text numberOfLines={2} style={styles.greeter}>
+              {getGreeting(subsonicService.username)}
             </Text>
           </View>
           <View style={styles.headerActions}>
-            <Pressable
+            <TouchableScale accessibilityLabel="Connect to" style={styles.carButton} onPress={openRemote}>
+              {connecting ? <ActivityIndicator color={colors.text} /> : (
+                <MonitorSmartphone size={24} color={activeDesktop ? '#22c55e' : colors.text} />
+              )}
+            </TouchableScale>
+            <TouchableScale
               style={styles.carButton}
               onPress={() =>
-                navigation
-                  .getParent()
-                  ?.getParent()
-                  ?.navigate('CarHome' as never)
+                navigation.getParent()?.getParent()?.navigate('CarHome')
               }
             >
               <Car size={24} color={colors.text} />
-            </Pressable>
-            <Pressable
-              style={styles.settingsButton}
-              onPress={() =>
-                navigation
-                  .getParent()
-                  ?.getParent()
-                  ?.navigate('Settings' as never)
-              }
-            >
-              <Cog size={24} color={colors.text} />
-            </Pressable>
+            </TouchableScale>
           </View>
         </View>
         {loggedIn && subsonicEnabled ? (
           <FeaturedAlbum
             key={`featured-${refreshKey}`}
-            title="Featured" fetchRandomAlbums={fetchRandomAlbums}
+            title="Featured"
+            fetchRandomAlbums={fetchRandomAlbums}
           />
-        ) : (<FeaturedStation key={`featured-station-${refreshKey}`} title='Featured' fetchRandomStations={fetchTrendingStations} />)}
+        ) : (
+          <FeaturedStation
+            key={`featured-station-${refreshKey}`}
+            title="Featured"
+            fetchRandomStations={fetchTrendingStations}
+          />
+        )}
+        {loggedIn && subsonicEnabled && mostPlayedAlbums.length > 0 && (
+          <View style={styles.mostPlayedGrid}>
+            {mostPlayedAlbums.map(item => (
+              <TouchableScale
+                key={item.id}
+                onPress={() =>
+                  navigation.navigate('Album', {
+                    pageTitle: item.title,
+                    album: item,
+                  })
+                }
+                style={styles.mostPlayedItem}
+              >
+                <View style={styles.mostPlayedCover}>
+                  <Image
+                    src={
+                      subsonicService.getCoverArtUrl(item.coverArt, 56) ||
+                      undefined
+                    }
+                    style={{ width: 56, height: 56 }}
+                    resizeMode="cover"
+                  />
+                </View>
+                <Text numberOfLines={2} style={styles.mostPlayedText}>
+                  {item.name}
+                </Text>
+              </TouchableScale>
+            ))}
+          </View>
+        )}
         {loggedIn && subsonicEnabled && (
           <AlbumCarousel
             key={`most-played-${refreshKey}`}
@@ -516,11 +734,6 @@ function HomeScreenInternal() {
           fetchStations={fetchRecentlyAdded}
         />
         <StationCarousel
-          key={`news-${refreshKey}`}
-          title="News Stations"
-          fetchStations={fetchTopNewsStations}
-        />
-        <StationCarousel
           key={`local-news-${refreshKey}`}
           title="Local News Stations"
           fetchStations={fetchLocalNewsStations}
@@ -532,7 +745,7 @@ function HomeScreenInternal() {
         />
         <StationCarousel
           key={`rock-${refreshKey}`}
-          title="Local Rock Stations"
+          title="Rock Stations"
           fetchStations={fetchTopRockStations}
         />
         <StationCarousel

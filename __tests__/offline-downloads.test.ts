@@ -234,6 +234,110 @@ describe('Offline Downloads Subsystem', () => {
       expect(useOfflineDownloadStore.getState().getSong('song-1')).toBeUndefined();
       expect(useOfflineDownloadStore.getState().getSong('song-3')).toBeDefined();
     });
+
+    it('keeps live progress out of the songs map and throttles updates', () => {
+      const store = useOfflineDownloadStore.getState();
+      store.registerList(
+        { id: 'album-1', type: 'album', name: 'Album One' },
+        [mockSongA],
+      );
+      store.updateSongProgress('song-1', 0, mockSongA.size, 'downloading');
+
+      const songsBefore = useOfflineDownloadStore.getState().songs;
+      const songBefore = songsBefore['song-1'];
+
+      useOfflineDownloadStore.getState().updateSongProgress(
+        'song-1',
+        0.5,
+        undefined,
+        'downloading',
+      );
+      useOfflineDownloadStore.getState().updateSongProgress(
+        'song-1',
+        0.75,
+        undefined,
+        'downloading',
+      );
+
+      const stateAfter = useOfflineDownloadStore.getState();
+      // Streaming bytes must not replace the songs map or rewrite fileSize.
+      expect(stateAfter.songs).toBe(songsBefore);
+      expect(stateAfter.songs['song-1']).toBe(songBefore);
+      expect(stateAfter.songs['song-1'].fileSize).toBe(mockSongA.size);
+      expect(stateAfter.downloadProgress['song-1']).toBe(0.5);
+
+      // A real status change still lands in the persisted song record.
+      useOfflineDownloadStore.getState().updateSongProgress(
+        'song-1',
+        0.5,
+        undefined,
+        'paused',
+      );
+      expect(useOfflineDownloadStore.getState().songs['song-1'].status).toBe(
+        'paused',
+      );
+      expect(useOfflineDownloadStore.getState().songs['song-1'].progress).toBe(
+        0.5,
+      );
+    });
+
+    it('updates list counters incrementally as songs complete', () => {
+      useOfflineDownloadStore.getState().registerList(
+        { id: 'album-1', type: 'album', name: 'Album One' },
+        [mockSongA, mockSongB],
+      );
+
+      useOfflineDownloadStore.getState().markSongCompleted(
+        'song-1',
+        1000,
+        getAudioFilePath(accountKey, 'song-1'),
+      );
+
+      let list = useOfflineDownloadStore.getState().getList('album-1');
+      expect(list?.downloadedCount).toBe(1);
+      expect(list?.totalBytes).toBe(1000);
+      expect(list?.status).toBe('pending');
+
+      useOfflineDownloadStore.getState().markSongCompleted(
+        'song-2',
+        2000,
+        getAudioFilePath(accountKey, 'song-2'),
+      );
+
+      list = useOfflineDownloadStore.getState().getList('album-1');
+      expect(list?.downloadedCount).toBe(2);
+      expect(list?.totalBytes).toBe(3000);
+      expect(list?.status).toBe('completed');
+    });
+
+    it('normalizes interrupted downloads when an account is restored', () => {
+      const store = useOfflineDownloadStore.getState();
+      store.registerList(
+        { id: 'album-1', type: 'album', name: 'Album One' },
+        [mockSongA, mockSongB],
+      );
+      store.markSongCompleted(
+        'song-1',
+        1000,
+        getAudioFilePath(accountKey, 'song-1'),
+      );
+
+      // A transfer that was in flight when the app was killed.
+      store.updateSongProgress('song-2', 0.4, undefined, 'downloading');
+      store.updateListStatus('album-1', 'downloading');
+
+      useOfflineDownloadStore.getState().initializeForAccount(accountKey);
+
+      const restoredSong = useOfflineDownloadStore.getState().getSong('song-2');
+      expect(restoredSong?.status).toBe('paused');
+      expect(restoredSong?.progress).toBe(0);
+
+      const list = useOfflineDownloadStore.getState().getList('album-1');
+      expect(list?.status).toBe('paused');
+      expect(list?.downloadedCount).toBe(1);
+      expect(list?.totalBytes).toBe(1000);
+      expect(list?.totalCount).toBe(2);
+    });
   });
 
   describe('Download Manager Operations', () => {
@@ -479,6 +583,47 @@ describe('Offline Downloads Subsystem', () => {
         .toBe('Download failed with status 500');
     });
 
+    it('resumes downloads that were paused before a restart', async () => {
+      useOfflineDownloadStore.getState().registerList(
+        { id: 'album-1', type: 'album', name: 'Album One' },
+        [mockSongA],
+      );
+      useOfflineDownloadStore.getState().updateSongProgress(
+        'song-1',
+        0.4,
+        undefined,
+        'paused',
+      );
+
+      downloadManager.resumeInterruptedDownloads(accountKey);
+      await downloadManager.waitForQueue();
+
+      expect(RNFS.downloadFile).toHaveBeenCalledTimes(1);
+      expect(useOfflineDownloadStore.getState().getSong('song-1')?.status).toBe(
+        'completed',
+      );
+      expect(useOfflineDownloadStore.getState().getList('album-1')?.status).toBe(
+        'completed',
+      );
+    });
+
+    it('does not resume downloads for a different account', () => {
+      useOfflineDownloadStore.getState().registerList(
+        { id: 'album-1', type: 'album', name: 'Album One' },
+        [mockSongA],
+      );
+      useOfflineDownloadStore.getState().updateSongProgress(
+        'song-1',
+        0.4,
+        undefined,
+        'paused',
+      );
+
+      downloadManager.resumeInterruptedDownloads('someone-else');
+
+      expect(RNFS.downloadFile).not.toHaveBeenCalled();
+    });
+
     it('removes list files from disk on removeList', async () => {
       useOfflineDownloadStore.getState().registerList(
         { id: 'album-1', type: 'album', name: 'Album One' },
@@ -563,6 +708,31 @@ describe('Offline Downloads Subsystem', () => {
       });
 
       expect(resolved).toBe(`file://${artPath}`);
+    });
+
+    it('probes artwork candidates concurrently and keeps priority order', async () => {
+      useOfflineDownloadStore.getState().registerList(
+        { id: 'album-cover-test', type: 'album', name: 'Cover Album' },
+        [mockSongA],
+      );
+
+      const listArtPath = getArtworkFilePath(accountKey, 'album-cover-test');
+      const coverPath = getArtworkFilePath(accountKey, 'art-123');
+      useOfflineDownloadStore
+        .getState()
+        .setListArtworkPath('album-cover-test', listArtPath);
+
+      jest.mocked(RNFS.exists).mockImplementation(async path => path === coverPath);
+
+      const resolved = await downloadManager.resolveArtworkUri({
+        listId: 'album-cover-test',
+        coverArtId: 'art-123',
+      });
+
+      expect(resolved).toBe(`file://${coverPath}`);
+      // Both candidates are probed, and the earlier one that exists wins.
+      expect(RNFS.exists).toHaveBeenCalledWith(listArtPath);
+      expect(RNFS.exists).toHaveBeenCalledWith(coverPath);
     });
   });
 

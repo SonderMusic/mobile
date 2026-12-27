@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Pressable, PressableProps, StyleSheet, type ViewStyle } from 'react-native';
+import { Pressable, type PressableProps, StyleSheet, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -48,6 +48,7 @@ function TouchableScale({
   return (
     <AnimatedPressable
       {...props}
+      focusable
       style={[styles.base, animatedStyle, style]}
       onPressIn={event => {
         animateIn();

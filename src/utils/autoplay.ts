@@ -35,13 +35,6 @@ export interface AutoplayQueueItem {
   skipped?: boolean;
 }
 
-export interface AutoplayClient {
-  getSimilarSongs2(id: string, count: number): Promise<SubsonicSong[]>;
-  getSongsByGenre(genre: string, count: number): Promise<SubsonicSong[]>;
-  getTopSongs(artist: string, count: number): Promise<SubsonicSong[]>;
-  getRandomSongs(count: number): Promise<SubsonicSong[]>;
-}
-
 export interface AutoplayOptions {
   /** how many tracks to generate */
   count: number;

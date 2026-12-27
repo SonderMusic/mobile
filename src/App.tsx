@@ -1,6 +1,5 @@
 /* eslint-disable react/no-unstable-nested-components */
 import {
-  ActivityIndicator,
   Linking,
   PermissionsAndroid,
   Platform,
@@ -48,6 +47,7 @@ import { PlatformPressable } from '@react-navigation/elements';
 import SetupScreen from './screens/setup';
 import { AppSetupProvider, useAppSetup } from './contexts/app-setup-context';
 import { SubsonicProvider } from './contexts/subsonic-context';
+import { LocalMediaProvider } from './contexts/local-media-context';
 import { AudioPlayerProvider } from './contexts/audio-player-context';
 import { bootstrapAudioPlayer } from './contexts/audio-player-bootstrap';
 import { LibraryProvider } from './contexts/library-context';
@@ -66,17 +66,19 @@ import { PaperProvider } from 'react-native-paper';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { BtCodec } from './utils/btCodec';
 import { UsbAudio } from './utils/usbAudio';
-import { Alert } from 'react-native';
 import { MainTabParamList, RootStackParamList } from './types';
 import { AlertProvider } from './components/custom-alert';
 import { handleSpotifyDeepLink } from './utils/spotify-deeplink';
 import { BottomAura } from './components/bottom-aura';
 import { useScreenCornerRadius } from './hooks/useScreenCornerRadius';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import BootSplash from 'react-native-bootsplash';
 import {
   BitPerfectCelebrationProvider,
   useBitPerfectCelebration,
 } from './contexts/bit-perfect-celebration-context';
+import { Alert } from './components/custom-alert-api';
+import SonderPatternAnimated from './components/SonderPatternAnimated';
 
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
@@ -94,11 +96,13 @@ function App() {
               <BitPerfectCelebrationProvider>
                 <SleepTimerProvider>
                   <SubsonicProvider>
-                    <LibraryProvider>
-                      <PlaylistsProvider>
-                        <AppShell />
-                      </PlaylistsProvider>
-                    </LibraryProvider>
+                    <LocalMediaProvider>
+                      <LibraryProvider>
+                        <PlaylistsProvider>
+                          <AppShell />
+                        </PlaylistsProvider>
+                      </LibraryProvider>
+                    </LocalMediaProvider>
                   </SubsonicProvider>
                 </SleepTimerProvider>
                 <PlaybackAura />
@@ -367,20 +371,23 @@ function BlankScreen({
 
   useEffect(() => {
     if (setupCompleted === false) {
+      BootSplash.hide();
       navigation.replace('Setup', { screen: 'Welcome' });
     } else if (setupCompleted === true) {
       const { isUpdated } = checkAppVersionUpdate();
       if (isUpdated) {
+        BootSplash.hide();
         navigation.replace('Changelog');
       } else {
-        navigation.replace('Main', { screen: 'Home' });
+        BootSplash.hide();
+        navigation.replace('Main', { screen: 'Home', params: { screen: 'HomeMain' } });
       }
     }
   }, [setupCompleted, navigation]);
 
   return (
-    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-      <ActivityIndicator color={colors.text} size={48} />
+    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', width: '100%', height: '100%' }}>
+      <SonderPatternAnimated color={colors.text} opacity={0.5} tileWidth={160} />
     </View>
   );
 }

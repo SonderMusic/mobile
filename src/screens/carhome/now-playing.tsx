@@ -13,6 +13,8 @@ import {
 } from 'lucide-react-native';
 import { useAudioPlayer } from '../../contexts/audio-player-context';
 import subsonicService from '../../utils/subsonic';
+import { getLocalArtworkUri } from '../../utils/local-media';
+import { formatAudioQuality } from '../../utils/format';
 import { useAppTheme } from '../../contexts/theme-context';
 import {
   CarHomeSlotItem,
@@ -93,8 +95,12 @@ function useNowPlaying() {
     currentSong?.artist ?? currentStationSong?.track.artist.trim() ?? '';
 
   const coverUrl = useMemo(() => {
-    if (currentSong?.coverArt) {
-      return subsonicService.getCoverArtUrl(currentSong.coverArt);
+    if (currentSong) {
+      const localCover = getLocalArtworkUri(currentSong);
+      if (localCover) return localCover;
+      if (currentSong.coverArt) {
+        return subsonicService.getCoverArtUrl(currentSong.coverArt);
+      }
     }
 
     if (currentStationSong) return currentStationSong.albumArt.imageUrl;
@@ -161,6 +167,7 @@ function useNowPlaying() {
   const repeatColor = repeat === 'off' ? colors.textMuted : '#FFFFFF';
   const songBitDepth = currentSong?.bitDepth || 0;
   const songSamplingRate = currentSong?.samplingRate || 0;
+  const songQuality = formatAudioQuality(currentSong).toUpperCase();
   const stationBitrate = currentStation?.bitrate || 0;
   const [isCodecSynced, setCodecSynced] = useState(false);
   const [usbDirect, setUsbDirect] = useState(false);
@@ -516,7 +523,7 @@ function useNowPlaying() {
                       isLosslessQuality && styles.qualityTextLossless,
                     ]}
                   >
-                    {songBitDepth}BIT {(songSamplingRate / 1000).toFixed(1)}KHZ
+                    {songQuality}
                     {isCodecSynced || usbDirect ? ' • DIRECT' : usbState?.connected ? ' • MIX' : ''}
                   </Text>
                   <Text style={styles.timeText}>{formatTime(duration)}</Text>
@@ -524,7 +531,6 @@ function useNowPlaying() {
               </>
             ) : (
               currentStation &&
-              currentStation.bitrate &&
               currentStation.bitrate > 0 && (
                 <View style={[styles.timeRow, { marginHorizontal: 'auto' }]}>
                   <Text

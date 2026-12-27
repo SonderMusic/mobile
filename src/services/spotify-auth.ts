@@ -3,7 +3,7 @@ import { deleteItem, getItem, setItem, STORES } from '../utils/storage'
 import { SpotifyAuthTokens } from '../types/spotify'
 
 export const SPOTIFY_CLIENT_ID = '87080a4bbd0741879ec04249ddfe7a9b'
-export const SPOTIFY_REDIRECT_URL = 'sway-auth://spotify-transfer-callback'
+export const SPOTIFY_REDIRECT_URL = 'sonder-auth://spotify-transfer-callback'
 export const SPOTIFY_CALLBACK_HOST = 'spotify-transfer-callback'
 export const SPOTIFY_SCOPES = [
   'playlist-read-private',

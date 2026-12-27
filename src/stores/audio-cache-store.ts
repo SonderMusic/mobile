@@ -4,7 +4,6 @@ import { storage } from '../utils/storage';
 import type {
   AudioCacheState,
   AudioCacheActions,
-  AudioCacheStore,
   CacheMetadata,
   CacheProgress,
   NetworkState,
@@ -57,22 +56,33 @@ export const useAudioCacheStore = create<StoreState>()(
       ...initialState,
 
       // Cache management
-      getCacheMetadata: (songId: string) => {
-        return get().cache.get(songId) ?? null;
+      getCacheMetadata: (songIdOrCacheKey: string) => {
+        const cache = get().cache;
+        return (
+          cache.get(songIdOrCacheKey) ??
+          Array.from(cache.values()).find(metadata => metadata.songId === songIdOrCacheKey) ??
+          null
+        );
       },
 
       setCacheMetadata: (metadata: CacheMetadata) => {
         set((state: StoreState) => {
           const newCache = new Map(state.cache);
-          newCache.set(metadata.songId, metadata);
+          newCache.set(metadata.cacheKey ?? metadata.songId, metadata);
           return { cache: newCache };
         });
       },
 
-      deleteCacheMetadata: (songId: string) => {
+      deleteCacheMetadata: (songIdOrCacheKey: string) => {
         set((state: StoreState) => {
           const newCache = new Map(state.cache);
-          newCache.delete(songId);
+          if (newCache.has(songIdOrCacheKey)) {
+            newCache.delete(songIdOrCacheKey);
+          } else {
+            for (const [key, metadata] of newCache) {
+              if (metadata.songId === songIdOrCacheKey) newCache.delete(key);
+            }
+          }
           return { cache: newCache };
         });
       },
@@ -105,22 +115,33 @@ export const useAudioCacheStore = create<StoreState>()(
       },
 
       // Progress tracking
-      getProgress: (songId: string) => {
-        return get().progress.get(songId) ?? null;
+      getProgress: (songIdOrCacheKey: string) => {
+        const progress = get().progress;
+        return (
+          progress.get(songIdOrCacheKey) ??
+          Array.from(progress.values()).find(item => item.songId === songIdOrCacheKey) ??
+          null
+        );
       },
 
       setProgress: (progress: CacheProgress) => {
         set((state: StoreState) => {
           const newProgress = new Map(state.progress);
-          newProgress.set(progress.songId, progress);
+          newProgress.set(progress.cacheKey ?? progress.songId, progress);
           return { progress: newProgress };
         });
       },
 
-      clearProgress: (songId: string) => {
+      clearProgress: (songIdOrCacheKey: string) => {
         set((state: StoreState) => {
           const newProgress = new Map(state.progress);
-          newProgress.delete(songId);
+          if (newProgress.has(songIdOrCacheKey)) {
+            newProgress.delete(songIdOrCacheKey);
+          } else {
+            for (const [key, progress] of newProgress) {
+              if (progress.songId === songIdOrCacheKey) newProgress.delete(key);
+            }
+          }
           return { progress: newProgress };
         });
       },
@@ -199,8 +220,10 @@ export const useAudioCacheStore = create<StoreState>()(
       getCachedSongs: () => {
         const state = get();
         const cachedSongs: SubsonicSong[] = [];
+        const seenSongIds = new Set<string>();
         state.cache.forEach((metadata: CacheMetadata) => {
-          if (metadata.isComplete) {
+          if (metadata.isComplete && !seenSongIds.has(metadata.songId)) {
+            seenSongIds.add(metadata.songId);
             cachedSongs.push({
               id: metadata.songId,
               parent: '',
@@ -249,18 +272,27 @@ export const useAudioCacheStore = create<StoreState>()(
 
       isSongFullyCached: (songId: string) => {
         const metadata = get().cache.get(songId);
-        return metadata?.isComplete ?? false;
+        if (metadata) return metadata.isComplete;
+        return Array.from(get().cache.values()).some(
+          cached => cached.songId === songId && cached.isComplete,
+        );
       },
 
       getCachedSongIds: () => {
         const state = get();
-        const ids: string[] = [];
+        const ids = new Set<string>();
         state.cache.forEach((metadata: CacheMetadata) => {
-          if (metadata.isComplete) {
-            ids.push(metadata.songId);
-          }
+          if (metadata.isComplete) ids.add(metadata.songId);
         });
-        return ids;
+        return [...ids];
+      },
+
+      getCachedCacheKeys: () => {
+        const keys: string[] = [];
+        get().cache.forEach((metadata: CacheMetadata, key: string) => {
+          if (metadata.isComplete) keys.push(key);
+        });
+        return keys;
       },
 
       // Eviction
@@ -295,10 +327,12 @@ export const useAudioCacheStore = create<StoreState>()(
         return { evictedSongs, freedBytes, success: freedBytes >= bytesNeeded };
       },
 
-      evictSong: async (songId: string) => {
+      evictSong: async (songIdOrCacheKey: string) => {
         const state = get();
-        const metadata = state.cache.get(songId);
+        const metadata = state.cache.get(songIdOrCacheKey) ??
+          Array.from(state.cache.values()).find(item => item.songId === songIdOrCacheKey);
         if (!metadata) return false;
+        const cacheKey = metadata.cacheKey ?? metadata.songId;
 
         try {
           if (state.config.metadataRetentionDays > 0) {
@@ -310,11 +344,11 @@ export const useAudioCacheStore = create<StoreState>()(
               size: 0,
             });
           } else {
-            get().deleteCacheMetadata(songId);
+            get().deleteCacheMetadata(cacheKey);
           }
           return true;
         } catch (error) {
-          console.error(`Failed to evict ${songId}:`, error);
+          console.error(`Failed to evict ${songIdOrCacheKey}:`, error);
           return false;
         }
       },

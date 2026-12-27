@@ -24,6 +24,7 @@ export class DownloadManager {
   private static instance: DownloadManager;
 
   private queue: DownloadJob[] = [];
+  private queuedJobs: Set<string> = new Set();
   private activeJobs: Map<string, DownloadJob> = new Map();
   private maxConcurrent = 2;
   private isProcessing = false;
@@ -34,6 +35,7 @@ export class DownloadManager {
   private accountGeneration = 0;
   private networkGeneration = 0;
   private artworkJobs = new Set<{ rnfsJobId: number; interrupted: boolean; tmpPath: string }>();
+  private directoryPromises = new Map<string, Promise<void>>();
 
   private constructor() {
     this.initNetworkListener();
@@ -109,7 +111,12 @@ export class DownloadManager {
     if (store.currentAccountKey !== job.accountKey) return;
     const song = store.songs[job.songId];
     if (!song || song.status === 'completed') return;
-    store.updateSongProgress(job.songId, song.progress, undefined, 'paused');
+    store.updateSongProgress(
+      job.songId,
+      store.downloadProgress[job.songId] ?? song.progress,
+      undefined,
+      'paused',
+    );
     for (const listId of song.referencedBy) store.updateListStatus(listId, 'paused');
   }
 
@@ -127,14 +134,28 @@ export class DownloadManager {
   }
 
   private async ensureDirectories(accountKey: string): Promise<void> {
-    const audioDir = getAudioDir(accountKey);
-    const artworkDir = getArtworkDir(accountKey);
+    const existing = this.directoryPromises.get(accountKey);
+    if (existing) return existing;
 
-    if (!(await RNFS.exists(audioDir))) {
-      await RNFS.mkdir(audioDir);
-    }
-    if (!(await RNFS.exists(artworkDir))) {
-      await RNFS.mkdir(artworkDir);
+    const promise = (async () => {
+      const audioDir = getAudioDir(accountKey);
+      const artworkDir = getArtworkDir(accountKey);
+
+      if (!(await RNFS.exists(audioDir))) {
+        await RNFS.mkdir(audioDir);
+      }
+      if (!(await RNFS.exists(artworkDir))) {
+        await RNFS.mkdir(artworkDir);
+      }
+    })();
+
+    this.directoryPromises.set(accountKey, promise);
+    try {
+      await promise;
+    } catch (error) {
+      // Allow a later attempt to recreate the directories.
+      this.directoryPromises.delete(accountKey);
+      throw error;
     }
   }
 
@@ -241,28 +262,28 @@ export class DownloadManager {
   async removeList(listId: string): Promise<void> {
     const { unreferencedFiles } = useOfflineDownloadStore.getState().removeList(listId);
 
-    for (const file of unreferencedFiles) {
-      const songId = Object.keys(useOfflineDownloadStore.getState().songs).find(
-        id => getAudioFilePath(useOfflineDownloadStore.getState().currentAccountKey || '', id) === file.audio,
-      );
+    const removedAudioPaths = new Set(
+      unreferencedFiles.map(file => file.audio).filter(Boolean),
+    );
 
-      // Cancel active job if currently downloading
-      if (songId) {
-        const job = this.activeJobs.get(`${useOfflineDownloadStore.getState().currentAccountKey}:${songId}`);
-        if (job && job.rnfsJobId !== undefined) {
-          try {
-            RNFS.stopDownload(job.rnfsJobId);
-          } catch {}
-          this.activeJobs.delete(`${job.accountKey}:${songId}`);
-        }
+    // Cancel active transfers for the removed files before touching disk.
+    for (const job of this.activeJobs.values()) {
+      if (!removedAudioPaths.has(getAudioFilePath(job.accountKey, job.songId))) continue;
+      job.interruption = 'cancelled';
+      if (job.rnfsJobId !== undefined) {
+        try { RNFS.stopDownload(job.rnfsJobId); } catch {}
       }
+      this.activeJobs.delete(`${job.accountKey}:${job.songId}`);
+    }
 
-      // Filter from queue
-      this.queue = this.queue.filter(j => {
-        const expectedPath = getAudioFilePath(j.accountKey, j.songId);
-        return file.audio !== expectedPath;
-      });
+    // Drop queued jobs for the same files.
+    this.queue = this.queue.filter(j => {
+      const keep = !removedAudioPaths.has(getAudioFilePath(j.accountKey, j.songId));
+      if (!keep) this.queuedJobs.delete(`${j.accountKey}:${j.songId}`);
+      return keep;
+    });
 
+    for (const file of unreferencedFiles) {
       // Remove audio file
       if (file.audio) {
         try {
@@ -300,6 +321,26 @@ export class DownloadManager {
     });
   }
 
+  /**
+   * Re-queues downloads that were paused before the app was restarted, or by a
+   * network/settings change. The store normalizes interrupted records to
+   * `paused` when the account loads, so everything unfinished is picked up
+   * here instead of being left stuck mid-download.
+   */
+  resumeInterruptedDownloads(accountKey?: string | null): void {
+    const store = useOfflineDownloadStore.getState();
+    const targetAccountKey = accountKey ?? store.currentAccountKey;
+    if (!targetAccountKey || store.currentAccountKey !== targetAccountKey) return;
+
+    for (const song of Object.values(store.songs)) {
+      if (song.status === 'paused') {
+        this.enqueueSong(song.id, targetAccountKey);
+      }
+    }
+
+    this.processQueue();
+  }
+
   private notifyIdleIfDone() {
     if (this.queue.length === 0 && this.activeJobs.size === 0) {
       const resolvers = [...this.idleResolvers];
@@ -309,12 +350,14 @@ export class DownloadManager {
   }
 
   private enqueueSong(songId: string, accountKey: string) {
-    if (this.queue.some(j => j.songId === songId && j.accountKey === accountKey)) return;
-    if (this.activeJobs.has(`${accountKey}:${songId}`)) return;
+    const jobKey = `${accountKey}:${songId}`;
+    if (this.queuedJobs.has(jobKey)) return;
+    if (this.activeJobs.has(jobKey)) return;
 
     if (useOfflineDownloadStore.getState().currentAccountKey !== accountKey) return;
     const job = { songId, accountKey };
     this.queue.push(job);
+    this.queuedJobs.add(jobKey);
     if (!this.canDownload()) this.markJobPaused(job);
   }
 
@@ -330,6 +373,7 @@ export class DownloadManager {
 
         const job = this.queue.shift();
         if (!job) break;
+        this.queuedJobs.delete(`${job.accountKey}:${job.songId}`);
 
         if (job.accountKey !== useOfflineDownloadStore.getState().currentAccountKey) continue;
         this.startDownload(job);
@@ -369,7 +413,7 @@ export class DownloadManager {
         toFile: tmpPath,
         background: true,
         discretionary: false,
-        progressDivider: 2,
+        progressDivider: 5,
         begin: res => {
           if (!this.isJobCurrent(job)) return;
           store.updateSongProgress(songId, 0, res.contentLength, 'downloading');
@@ -378,7 +422,9 @@ export class DownloadManager {
           if (!this.isJobCurrent(job)) return;
           const total = res.contentLength > 0 ? res.contentLength : song.fileSize || 1;
           const p = Math.min(1, Math.max(0, res.bytesWritten / total));
-          store.updateSongProgress(songId, p, res.bytesWritten, 'downloading');
+          // Bytes written is progress, not file metadata; passing it as
+          // `fileSize` would rewrite the persisted song on every tick.
+          store.updateSongProgress(songId, p, undefined, 'downloading');
         },
       });
 
@@ -557,15 +603,26 @@ export class DownloadManager {
         }
       }
 
-      for (const path of candidatePaths) {
-        try {
-          if (await RNFS.exists(path)) {
-            return toLocalImageUri(path);
-          }
-        } catch {}
+      // Probe the candidates concurrently; the first existing path in priority
+      // order still wins, but opening a screen no longer waits for one
+      // file-system round trip per candidate.
+      const uniquePaths = Array.from(new Set(candidatePaths));
+      if (uniquePaths.length > 0) {
+        const found = await Promise.all(
+          uniquePaths.map(async path => {
+            try {
+              return await RNFS.exists(path);
+            } catch {
+              return false;
+            }
+          }),
+        );
+        const index = found.indexOf(true);
+        if (index !== -1) {
+          return toLocalImageUri(uniquePaths[index]);
+        }
       }
     }
-
     const remoteId = coverArtId || listId;
     if (remoteId) {
       return subsonicService.getCoverArtUrl(remoteId, size);
@@ -591,6 +648,9 @@ export class DownloadManager {
     }
 
     this.queue = this.queue.filter(j => j.accountKey !== accountKey);
+    this.queuedJobs = new Set(
+      this.queue.map(j => `${j.accountKey}:${j.songId}`),
+    );
     this.notifyIdleIfDone();
   }
 
@@ -599,6 +659,7 @@ export class DownloadManager {
    */
   async clearAccount(accountKey: string): Promise<void> {
     this.cancelAllForAccount(accountKey);
+    this.directoryPromises.delete(accountKey);
 
     const dir = getAccountOfflineDir(accountKey);
     try {

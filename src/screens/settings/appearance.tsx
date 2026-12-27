@@ -21,6 +21,8 @@ import {
   useAppTheme,
   type ResolvedThemeOption,
 } from '../../contexts/theme-context';
+import { Switch } from 'react-native-paper';
+import TouchableScale from '../../components/touchable-scale';
 
 const PREVIEW_COLORS = {
   light: {
@@ -110,11 +112,14 @@ function AppearanceSettingsScreen() {
     setThemeOption,
     themeOption,
     resolvedTheme,
+    pureBlack,
+    setPureBlack,
   } = useAppTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { width, fontScale } = useWindowDimensions();
   const stacked = width < 360 || fontScale >= 1.3;
+  const pureBlackAvailable = resolvedTheme === 'dark';
   const styles = useMemo(
     () =>
       StyleSheet.create({
@@ -172,21 +177,15 @@ function AppearanceSettingsScreen() {
         option: {
           flex: stacked ? undefined : 1,
           minWidth: 0,
-          padding: 8,
-          gap: 14,
-          borderRadius: 16,
-          borderWidth: 1.5,
-          borderColor: colors.subtle,
-          backgroundColor: colors.secondLayerThin,
+          borderWidth: 1,
+          borderColor: colors.line,
         },
-        selectedOption: { borderColor: colors.textMuted },
-        pressed: { backgroundColor: colors.secondLayerThinActive },
+        selectedOption: { borderColor: colors.text },
         optionFooter: {
           flexDirection: 'row',
           alignItems: 'center',
           gap: 8,
-          paddingHorizontal: 2,
-          paddingBottom: 2,
+          padding: 8
         },
         optionTitle: {
           color: colors.text,
@@ -211,10 +210,8 @@ function AppearanceSettingsScreen() {
           flexDirection: 'row',
           alignItems: 'center',
           gap: 12,
-          borderRadius: 16,
-          borderWidth: 1.5,
-          borderColor: colors.subtle,
-          backgroundColor: colors.secondLayerThin,
+          borderWidth: 1,
+          borderColor: colors.line,
           padding: 12,
         },
         systemIcon: {
@@ -233,6 +230,8 @@ function AppearanceSettingsScreen() {
           fontSize: 12,
           lineHeight: 18,
         },
+        disabledOption: { opacity: 0.5 },
+        switchControl: { marginLeft: 4 },
         status: {
           flexDirection: 'row',
           alignItems: 'center',
@@ -259,10 +258,7 @@ function AppearanceSettingsScreen() {
           accessibilityRole="button"
           accessibilityLabel="Back"
           onPress={() => navigation.goBack()}
-          style={({ pressed }) => [
-            styles.backButton,
-            pressed && styles.pressed,
-          ]}
+          style={styles.backButton}
         >
           <ChevronLeft size={24} color={colors.text} />
         </Pressable>
@@ -288,7 +284,7 @@ function AppearanceSettingsScreen() {
               const selected = themeOption === mode;
               const Icon = mode === 'light' ? Sun : Moon;
               return (
-                <Pressable
+                <TouchableScale
                   key={mode}
                   accessibilityRole="radio"
                   accessibilityLabel={
@@ -296,9 +292,9 @@ function AppearanceSettingsScreen() {
                   }
                   accessibilityState={{ checked: selected }}
                   onPress={() => setThemeOption(mode)}
-                  style={({ pressed }) => [
+                  style={[
                     styles.option,
-                    pressed && styles.pressed,
+                    selected ? styles.selectedOption : {},
                   ]}
                 >
                   <ThemePreview mode={mode} accent={colors.primary} />
@@ -315,19 +311,19 @@ function AppearanceSettingsScreen() {
                       )}
                     </View>
                   </View>
-                </Pressable>
+                </TouchableScale>
               );
             })}
           </View>
-          <Pressable
+          <TouchableScale
             accessibilityRole="radio"
             accessibilityLabel="System default theme"
             accessibilityHint="Automatically follow your device's light or dark appearance"
             accessibilityState={{ checked: themeOption === 'system' }}
             onPress={() => setThemeOption('system')}
-            style={({ pressed }) => [
+            style={[
               styles.systemOption,
-              pressed && styles.pressed,
+              themeOption === 'system' ? styles.selectedOption : {},
             ]}
           >
             <Smartphone size={22} color={colors.text} />
@@ -347,6 +343,51 @@ function AppearanceSettingsScreen() {
                 <Check size={13} color={colors.background} strokeWidth={3} />
               )}
             </View>
+          </TouchableScale>
+        </View>
+
+        <View style={styles.section}>
+          <View style={styles.sectionHeading}>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>
+              Pure black
+            </Text>
+            <Text style={styles.description}>
+              {pureBlackAvailable
+                ? 'Use true black surfaces ideal for OLED screens.'
+                : 'Available when the dark theme is active.'}
+            </Text>
+          </View>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityLabel="Pure black backgrounds"
+            accessibilityHint="Turns the background and panels true black while the dark theme is active"
+            accessibilityState={{
+              checked: pureBlack,
+              disabled: !pureBlackAvailable,
+            }}
+            disabled={!pureBlackAvailable}
+            onPress={() => {
+              if (pureBlackAvailable) setPureBlack(!pureBlack);
+            }}
+            style={({ pressed }) => [
+              styles.systemOption,
+              !pureBlackAvailable && styles.disabledOption
+            ]}
+          >
+            <Moon size={22} color={colors.text} />
+            <View style={styles.systemText}>
+              <Text style={styles.systemTitle}>Pure black backgrounds</Text>
+              <Text style={styles.systemDescription}>
+                Saves power on OLED displays by turning dark surfaces fully
+                black.
+              </Text>
+            </View>
+            <Switch
+              value={pureBlack}
+              onValueChange={setPureBlack}
+              disabled={!pureBlackAvailable}
+              style={styles.switchControl}
+            />
           </Pressable>
         </View>
       </ScrollView>
@@ -355,7 +396,7 @@ function AppearanceSettingsScreen() {
 }
 
 const previewStyles = StyleSheet.create({
-  screen: { borderRadius: 12, padding: 12, gap: 10 },
+  screen: { padding: 12, gap: 10 },
   chrome: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -368,7 +409,6 @@ const previewStyles = StyleSheet.create({
   album: {
     flex: 1,
     height: 52,
-    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -377,7 +417,6 @@ const previewStyles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     padding: 6,
-    borderRadius: 7,
   },
   artwork: { width: 18, height: 18, borderRadius: 4 },
   trackInfo: { flex: 1, gap: 4 },

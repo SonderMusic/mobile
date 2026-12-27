@@ -7,6 +7,7 @@ import AppearanceSettingsScreen from '../src/screens/settings/appearance';
 jest.mock('react-native', () => ({
   Pressable: 'Pressable',
   ScrollView: 'ScrollView',
+  Switch: 'Switch',
   View: 'View',
   StyleSheet: { create: (styles: unknown) => styles },
   useWindowDimensions: jest.fn(),
@@ -34,11 +35,13 @@ jest.mock('../src/contexts/theme-context', () => ({ useAppTheme: jest.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const mockGoBack = jest.fn();
 const setThemeOption = jest.fn();
+const setPureBlack = jest.fn();
 let renderer: ReactTestRenderer;
 
 function provideTheme(
   themeChoice: ThemeOption,
   resolvedTheme: 'light' | 'dark' = 'dark',
+  pureBlack = false,
 ) {
   jest.mocked(useAppTheme).mockReturnValue({
     theme: {
@@ -47,6 +50,7 @@ function provideTheme(
         text: '#FFFFFF',
         textMuted: '#b3b3b3',
         primary: '#16a34a',
+        secondLayer: '#181818',
         secondLayerThin: '#9898A21F',
         secondLayerThinActive: '#4D4D5A4D',
         faint: '#9898A20A',
@@ -55,6 +59,8 @@ function provideTheme(
     },
     themeOption: themeChoice,
     resolvedTheme,
+    pureBlack,
+    setPureBlack,
     setThemeOption,
   } as unknown as ReturnType<typeof useAppTheme>);
 }
@@ -126,8 +132,9 @@ it.each(['light', 'dark', 'system'] as const)(
 
 it('updates selection and the active mode when theme context changes', async () => {
   await mount();
-  expect(texts()).toContain('Following your device. ');
-  expect(texts()).toContain('Dark mode is currently active.');
+  expect(texts()).toContain(
+    'Use true black surfaces ideal for OLED screens.',
+  );
 
   provideTheme('light', 'light');
   await act(() => renderer.update(<AppearanceSettingsScreen />));
@@ -135,8 +142,10 @@ it('updates selection and the active mode when theme context changes', async () 
   expect(option('System default theme').props.accessibilityState.checked).toBe(
     false,
   );
-  expect(texts()).toContain('Light mode is currently active.');
-  expect(texts()).not.toContain('Following your device. ');
+  expect(texts()).toContain('Available when the dark theme is active.');
+  expect(texts()).not.toContain(
+    'Use true black surfaces ideal for OLED screens.',
+  );
 });
 
 it.each([
@@ -182,4 +191,51 @@ it('provides an accessible back button', async () => {
   expect(option('Back').props.accessibilityRole).toBe('button');
   await act(() => option('Back').props.onPress());
   expect(mockGoBack).toHaveBeenCalledTimes(1);
+});
+
+it('enables the pure black option while the dark theme is active', async () => {
+  provideTheme('dark', 'dark');
+  await mount();
+
+  const toggle = option('Pure black backgrounds');
+  expect(toggle.props.accessibilityRole).toBe('switch');
+  expect(toggle.props.accessibilityState).toEqual({
+    checked: false,
+    disabled: false,
+  });
+  expect(texts()).toContain(
+    'Use true black surfaces ideal for OLED screens.',
+  );
+
+  await act(() => toggle.props.onPress());
+  expect(setPureBlack).toHaveBeenCalledWith(true);
+});
+
+it('reflects an enabled pure black preference', async () => {
+  provideTheme('dark', 'dark', true);
+  await mount();
+
+  expect(option('Pure black backgrounds').props.accessibilityState).toEqual({
+    checked: true,
+    disabled: false,
+  });
+  const toggleSwitch = renderer.root.findByType('Switch' as React.ElementType);
+  expect(toggleSwitch.props.value).toBe(true);
+  await act(() => toggleSwitch.props.onValueChange(false));
+  expect(setPureBlack).toHaveBeenCalledWith(false);
+});
+
+it('disables pure black while a light theme is active', async () => {
+  provideTheme('light', 'light');
+  await mount();
+
+  const toggle = option('Pure black backgrounds');
+  expect(toggle.props.accessibilityState).toEqual({
+    checked: false,
+    disabled: true,
+  });
+  expect(toggle.props.disabled).toBe(true);
+  expect(texts()).toContain('Available when the dark theme is active.');
+  await act(() => toggle.props.onPress());
+  expect(setPureBlack).not.toHaveBeenCalled();
 });

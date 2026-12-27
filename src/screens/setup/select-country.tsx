@@ -10,6 +10,7 @@ import { useAppTheme } from '../../contexts/theme-context';
 import { SetupStackParamList } from '../../types';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import TouchableScale from '../../components/touchable-scale';
+import { getFontFamily } from '../../utils/fonts';
 
 type Props = NativeStackScreenProps<SetupStackParamList, 'SelectCountry'>;
 
@@ -58,19 +59,20 @@ function SelectCountryScreen({ navigation }: Props) {
         },
         title: {
           color: colors.text,
-          fontSize: 24,
-          fontWeight: '300',
-          marginLeft: 16
+          fontSize: 18,
+          marginLeft: 16,
+          fontFamily: getFontFamily(900, 'normal', 'unbounded'),
         },
         pageContainer: {
           width: '100%',
           overflow: 'hidden',
-          gap: 16,
+          flex: 1,
         },
         searchContainer: {
           position: 'relative',
           marginHorizontal: 16,
           justifyContent: 'center',
+          marginTop: 20
         },
         searchIcon: {
           position: 'absolute',
@@ -88,7 +90,7 @@ function SelectCountryScreen({ navigation }: Props) {
           color: colors.text,
         },
         countriesList: {
-          flexGrow: 1,
+          flex: 1,
           paddingHorizontal: 16,
         },
         countriesListContent: {
@@ -102,12 +104,10 @@ function SelectCountryScreen({ navigation }: Props) {
           paddingHorizontal: 16,
           paddingVertical: 12,
           borderWidth: 1,
-          borderRadius: 8,
           borderColor: 'transparent',
         },
         countryItemSelected: {
-          backgroundColor: 'rgba(255, 255, 255, 0.08)',
-          borderColor: 'rgba(255, 255, 255, 0.18)',
+          backgroundColor: colors.text,
         },
         countryEmoji: {
           fontSize: 24,
@@ -133,28 +133,33 @@ function SelectCountryScreen({ navigation }: Props) {
           flex: 1,
           padding: 12,
           backgroundColor: colors.primary,
-          position: 'absolute',
-          bottom: insets.bottom + 16,
-          right: 16,
           borderWidth: 1,
           borderColor: colors.faint,
           borderRadius: 64,
           alignItems: 'center',
           justifyContent: 'center',
           zIndex: 1000,
-          width: 56,
-          height: 56,
+        },
+        nextButtonText: {
+          color: colors.background,
+          fontSize: 16,
+          textAlign: 'center',
+          width: '100%',
+          fontFamily: getFontFamily(700, 'normal')
         },
         backButton: {
           padding: 8,
           borderRadius: 64,
-          marginRight: 8,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
-          borderWidth: 1,
           minWidth: 0,
           zIndex: 1000,
-          left: 16,
+          flex: 1
+        },
+        backButtonText: {
+          color: colors.text,
+          fontSize: 16,
+          textAlign: 'center',
+          width: '100%',
+          fontFamily: getFontFamily(700, 'normal')
         },
       }),
     [insets, colors],
@@ -162,15 +167,10 @@ function SelectCountryScreen({ navigation }: Props) {
 
   return (
     <View style={styles.container}>
-      <Pressable
-        onPress={() => navigation.goBack()}
-        style={styles.backButton}
-      >
-        <ChevronLeft size={24} color={colors.text} />
-      </Pressable>
-      <Text style={styles.title}>Select your Country</Text>
-
       <View style={styles.pageContainer}>
+        <Text style={styles.title}>where are you listening from?</Text>
+        <Text style={{ marginTop: 14, color: colors.text, marginLeft: 16, fontFamily: getFontFamily('regular', 'normal') }}>We use your country to suggest local radio stations first. You can change it later in
+        settings.</Text>
         <View style={styles.searchContainer}>
           <Search style={styles.searchIcon} size={16} />
           <TextInput
@@ -199,15 +199,13 @@ function SelectCountryScreen({ navigation }: Props) {
                     isSelected && styles.countryItemSelected,
                   ]}
                 >
-                  <Text style={styles.countryEmoji}>{country.emoji}</Text>
-
                   <View style={styles.countryMeta}>
-                    <Text style={styles.countryName}>{country.name}</Text>
+                    <Text style={[styles.countryName, isSelected && { color: colors.background }]}>{country.name.toLowerCase()}</Text>
                   </View>
 
                   {isSelected && (
                     <Check
-                      color={colors.text}
+                      color={isSelected ? colors.background : colors.text}
                       style={{ width: 24, height: 24 }}
                     />
                   )}
@@ -222,19 +220,23 @@ function SelectCountryScreen({ navigation }: Props) {
             </View>
           )}
         </ScrollView>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 32, paddingBottom: insets.bottom + 20, paddingTop: 8 }}>
+          <Pressable
+            onPress={() => navigation.goBack()}
+            style={styles.backButton}
+          >
+            <Text style={styles.backButtonText}>back</Text>
+          </Pressable>
+          <TouchableScale
+            style={styles.nextButton}
+            onPress={() => {
+              navigation.navigate('SelectExperience');
+            }}
+          >
+            <Text style={styles.nextButtonText}>next</Text>
+          </TouchableScale>
+        </View>
       </View>
-
-      <TouchableScale
-        style={styles.nextButton}
-        onPress={() => {
-          navigation.navigate('SelectExperience');
-        }}
-      >
-        <ChevronRight
-          size={24}
-          color={"#FFFFFF"}
-        />
-      </TouchableScale>
     </View>
   );
 }

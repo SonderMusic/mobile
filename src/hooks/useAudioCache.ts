@@ -30,8 +30,9 @@ export function useAudioCache() {
     totalCacheSize,
     availableSpace,
     networkState: storedNetworkState,
-    isSongFullyCached,
+    cache,
     getCachedSongIds,
+    getCachedCacheKeys,
     getCachedSongs,
   } = useAudioCacheStore();
 
@@ -140,11 +141,11 @@ export function useAudioCache() {
   }, []);
 
   const clearCache = useCallback(async (): Promise<void> => {
-    const cachedIds = getCachedSongIds();
-    for (const songId of cachedIds) {
-      await audioCacheService.evictSong(songId);
+    const cacheKeys = getCachedCacheKeys();
+    for (const cacheKey of cacheKeys) {
+      await audioCacheService.evictSong(cacheKey);
     }
-  }, [getCachedSongIds]);
+  }, [getCachedCacheKeys]);
 
   const getOfflineQueue = useCallback((currentQueue: SubsonicSong[]): SubsonicSong[] => {
     return offlineModeService.getOfflineQueue(currentQueue);
@@ -159,8 +160,8 @@ export function useAudioCache() {
   }, []);
 
   const isAvailableOffline = useCallback((songId: string): boolean => {
-    return isSongFullyCached(songId);
-  }, [isSongFullyCached]);
+    return cache.get(audioCacheService.getCacheKey(songId))?.isComplete ?? false;
+  }, [cache]);
 
   return {
     // State

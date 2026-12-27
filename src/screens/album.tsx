@@ -3,12 +3,10 @@ import {
   Alert,
   FlatList,
   Image,
-  Platform,
   Pressable,
   StyleSheet,
   View,
 } from 'react-native';
-import RNFS from 'react-native-fs';
 import { useNetInfo } from '@react-native-community/netinfo';
 import { getOfflineListSongs } from '../utils/offline-library';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -40,8 +38,23 @@ import Text from '../components/text';
 import TouchableScale from '../components/touchable-scale';
 import { DownloadButton } from '../components/download-button';
 import { useOfflineDownloadStore } from '../stores/offline-downloads-store';
+import type {
+  DownloadedList,
+  DownloadedSong,
+} from '../types/offline-downloads';
 import { downloadManager } from '../services/download-manager';
 import { toLocalImageUri } from '../utils/offline-paths';
+import { ActivityIndicator } from 'react-native-paper';
+import { formatCount } from '../utils/format';
+import {
+  AUDIO_QUALITY_COLORS,
+  getAudioQualityTier,
+} from '../utils/audio-quality';
+
+// Online browsing does not need the download maps. Returning stable empty
+// references keeps this screen out of the per-progress re-render storm.
+const NO_OFFLINE_LISTS: Record<string, DownloadedList> = {};
+const NO_OFFLINE_SONGS: Record<string, DownloadedSong> = {};
 
 function formatDuration(duration: number): string {
   const safeDuration = Number.isFinite(duration)
@@ -74,7 +87,6 @@ function AlbumScreen({
         container: {
           flex: 1,
           backgroundColor: colors.background,
-          paddingTop: insets.top + 8,
         },
         headerRow: {
           alignItems: 'center',
@@ -88,9 +100,6 @@ function AlbumScreen({
           borderColor: colors.faint,
           borderWidth: 1,
           minWidth: 0,
-          position: 'absolute',
-          left: 16,
-          top: insets.top + 16,
           zIndex: 1000,
         },
         menuButton: {
@@ -100,9 +109,6 @@ function AlbumScreen({
           borderColor: colors.faint,
           borderWidth: 1,
           minWidth: 0,
-          position: 'absolute',
-          right: 16,
-          top: insets.top + 16,
           zIndex: 1000,
         },
         title: {
@@ -113,20 +119,20 @@ function AlbumScreen({
         },
         hero: {
           alignItems: 'center',
-          marginBottom: 20,
+          flexShrink: 0
         },
         coverWrap: {
-          width: 220,
-          height: 220,
-          borderRadius: 14,
-          overflow: 'hidden',
-          backgroundColor: colors.card,
+          width: 256,
+          height: 256,
+          backgroundColor: colors.surface,
           marginBottom: 16,
-          boxShadow: shadows.main,
+          marginTop: 20,
         },
         coverImage: {
           width: '100%',
           height: '100%',
+          borderWidth: 1,
+          borderColor: colors.line
         },
         albumTitle: {
           color: colors.text,
@@ -136,7 +142,6 @@ function AlbumScreen({
         artistText: {
           color: colors.textMuted,
           fontSize: 15,
-          marginTop: 6,
         },
         metaText: {
           color: colors.textMuted,
@@ -146,32 +151,27 @@ function AlbumScreen({
         },
         qualityText: {
           color: "#b3b3b3",
-          fontSize: 10,
-          paddingHorizontal: 8,
-          borderRadius: 24,
-          boxShadow: shadows.glass,
-          borderWidth: 1,
-          borderColor: colors.faint,
-          backgroundColor: colors.secondLayerThin,
+          fontSize: 13,
           letterSpacing: 0.5,
           fontWeight: '600',
-          paddingVertical: 4,
           marginTop: 4,
           flex: 0,
           alignSelf: 'flex-start',
         },
         qualityTextCD: {
-          backgroundColor: '#0EA5E940',
           color: '#7DD3FC',
         },
         qualityTextLossless: {
-          backgroundColor: '#c2b80040',
           color: '#c2af00',
         },
         actionsRow: {
-          flexDirection: 'row',
+          flexDirection: 'row-reverse',
           alignItems: 'center',
           flexShrink: 0,
+          alignSelf: 'flex-start',
+          padding: 20,
+          position: "relative",
+          gap: 8
         },
         actionButton: {
           padding: 12,
@@ -180,11 +180,13 @@ function AlbumScreen({
           justifyContent: 'center',
           flexDirection: 'row',
           gap: 8,
+          borderWidth: 1,
+          borderColor: "#555555",
+          backgroundColor: "transparent"
         },
         playButton: {
           padding: 16,
-          backgroundColor: '#16a34a',
-          marginLeft: 8,
+          backgroundColor: colors.text,
         },
         favouritesButton: {
           padding: 16,
@@ -197,11 +199,6 @@ function AlbumScreen({
         },
         playButtonText: {
           color: '#FFFFFF',
-          fontSize: 14,
-          fontWeight: '700',
-        },
-        shuffleButtonText: {
-          color: colors.text,
           fontSize: 14,
           fontWeight: '700',
         },
@@ -244,12 +241,7 @@ function AlbumScreen({
         activeTrack: {
           color: colors.primary,
         },
-        cdQuality: {
-          color: '#7DD3FC',
-        },
-        losslessQuality: {
-          color: '#c2af00',
-        },
+
         trackDuration: {
           color: colors.textMuted,
           fontSize: 12,
@@ -261,22 +253,19 @@ function AlbumScreen({
         artworkBlur: {
           width: '100%',
           height: '100%',
-          aspectRatio: 1,
         },
         infoRow: {
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
           width: "100%",
-          paddingHorizontal: 20,
           minWidth: 0,
-          gap: 12,
+          position: "relative"
         },
         infoColumn: {
           flexDirection: "column",
           flex: 1,
           minWidth: 0,
-          flexShrink: 1,
+          flexShrink: 0,
+          zIndex: 1,
+          paddingHorizontal: 20,
         },
       }),
     [colors.background, colors.card, colors.faint, colors.primary, colors.secondLayerThin, colors.text, colors.textMuted, insets.bottom, insets.top, shadows.glass, shadows.main],
@@ -284,8 +273,12 @@ function AlbumScreen({
 
   const network = useNetInfo();
   const isOffline = network.isConnected === false || network.isInternetReachable === false;
-  const offlineLists = useOfflineDownloadStore(state => state.lists);
-  const offlineSongs = useOfflineDownloadStore(state => state.songs);
+  const offlineLists = useOfflineDownloadStore(state =>
+    isOffline ? state.lists : NO_OFFLINE_LISTS,
+  );
+  const offlineSongs = useOfflineDownloadStore(state =>
+    isOffline ? state.songs : NO_OFFLINE_SONGS,
+  );
   const [loadedAlbum, setAlbumData] = useState<SubsonicAlbum>(route.params.album);
   const albumData = useMemo(() => isOffline
     ? { ...loadedAlbum, song: getOfflineListSongs(route.params.album.id, offlineLists, offlineSongs) }
@@ -293,6 +286,7 @@ function AlbumScreen({
   [isOffline, loadedAlbum, route.params.album.id, offlineLists, offlineSongs]);
   const offlineList = useOfflineDownloadStore(state => state.lists[albumData.id]);
   const accountKey = useOfflineDownloadStore(state => state.currentAccountKey);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const [coverUrl, setCoverUrl] = useState<string | null>(() => {
     const initialList = useOfflineDownloadStore.getState().lists[route.params.album.id];
@@ -435,14 +429,17 @@ function AlbumScreen({
     [isStarred, albumData.song, openFlyout, coverUrl, playSong, queueNext, navigation, star, unstar, openAddToPlaylistMenu],
   );
 
-  const isCdQuality =
-    albumData.song && albumData.song.length ? (albumData.song[0].bitDepth === 16 && albumData.song[0].samplingRate === 44100) : false;
-  const isLosslessQuality =
-    albumData.song && albumData.song.length ? (albumData.song[0].bitDepth > 16 || albumData.song[0].samplingRate > 44100): false;
+
+  const albumQualityTier = albumData.song?.[0]
+    ? getAudioQualityTier(albumData.song[0])
+    : null;
+  const isCdQuality = albumQualityTier === 'cd-quality';
+  const isLosslessQuality = albumQualityTier === 'hires-lossless';
 
   const renderItem = useCallback(
     ({ item, index }: { item: SubsonicSong; index: number }) => {
       const isActive = currentSongId === item.id;
+      const qualityTier = isActive ? getAudioQualityTier(item) : null;
       const songs = albumData.song ?? []
 
       return (
@@ -455,7 +452,11 @@ function AlbumScreen({
           <View style={styles.trackTextWrap}>
             <Text
               numberOfLines={1}
-              style={[styles.trackTitle, isActive && styles.activeTrack, isActive && isCdQuality && styles.cdQuality, isActive && isLosslessQuality && styles.losslessQuality]}
+              style={[
+                styles.trackTitle,
+                isActive && styles.activeTrack,
+                qualityTier && { color: AUDIO_QUALITY_COLORS[qualityTier] },
+              ]}
             >
               {item.title}
             </Text>
@@ -470,12 +471,13 @@ function AlbumScreen({
         </Pressable>
       );
     },
-    [albumData.song, colors.secondLayerThin, currentSongId, isCdQuality, isLosslessQuality, openSongMenu, playSong, styles.activeTrack, styles.cdQuality, styles.losslessQuality, styles.trackDuration, styles.trackIndex, styles.trackRow, styles.trackSubtitle, styles.trackTextWrap, styles.trackTitle],
+    [albumData.song, colors.secondLayerThin, currentSongId, openSongMenu, playSong, styles.activeTrack, styles.trackDuration, styles.trackIndex, styles.trackRow, styles.trackSubtitle, styles.trackTextWrap, styles.trackTitle],
   );
 
   useEffect(() => {
     let mounted = true;
     if (isOffline) return;
+    setIsLoading(true);
 
     const loadAlbum = async () => {
       try {
@@ -484,11 +486,13 @@ function AlbumScreen({
           const detailedAlbum = result.data as SubsonicAlbum;
           if (detailedAlbum?.song?.length) {
             setAlbumData(detailedAlbum);
+            setIsLoading(false);
             return;
           }
         }
       } catch (err) {
         console.warn('Failed to fetch album online, attempting offline fallback:', err);
+        setIsLoading(false);
       }
 
       // Offline fallback
@@ -501,6 +505,7 @@ function AlbumScreen({
             ...prev,
             song: offlineSongs,
           }));
+          setIsLoading(false);
         }
       }
     };
@@ -526,8 +531,6 @@ function AlbumScreen({
     const orderedSongs = [...songs].reverse();
     orderedSongs.forEach(song => queueNext(song));
   }, [albumData.song, queueNext]);
-
-  const isDownloaded = useOfflineDownloadStore.getState().isListDownloaded(albumData.id);
 
   const openAlbumMenu = useCallback(() => {
     const albumIsStarred = isStarred(albumData.id, 'album');
@@ -651,128 +654,137 @@ function AlbumScreen({
 
   const songs = albumData.song ?? [];
 
+  if(isLoading && !albumData.name) {
+    return (
+      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center', paddingBottom: insets.bottom + 76 }]}>
+        <ActivityIndicator size="large" color={colors.text} />
+      </View>
+    );
+  }
+
+  if (!albumData.name) {
+    return null
+  }
+
   return (
     <View style={styles.container}>
-      <View
-        style={[
-          {
-            aspectRatio: 1,
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            zIndex: 0,
-          },
-        ]}
-      >
-        {coverUrl ? (
-          <Image
-            source={{ uri: coverUrl }}
-            blurRadius={24}
-            style={styles.artworkBlur}
-          />
-        ) : null}
-        <Svg
-          height="100%"
-          width="100%"
-          style={[StyleSheet.absoluteFill, { zIndex: 0 }]}
-        >
-          <Defs>
-            <LinearGradient id="grad" x1="0%" y1="0%" x2="0%" y2="100%">
-              <Stop offset="0%" stopColor={colors.background} stopOpacity="0" />
-              <Stop
-                offset="100%"
-                stopColor={colors.background}
-                stopOpacity="1"
-              />
-            </LinearGradient>
-          </Defs>
-          <Rect width="100%" height="100%" fill="url(#grad)" />
-        </Svg>
-      </View>
-      <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
-        <ChevronLeft size={24} color={colors.text} />
-      </Pressable>
-      <Pressable onPress={openAlbumMenu} style={styles.menuButton}>
-        <EllipsisVertical size={24} color={colors.text} />
-      </Pressable>
-
       <FlatList
         style={{ flex: 1, zIndex: 1 }}
         contentContainerStyle={styles.listContent}
         data={songs}
         keyExtractor={item => item.id}
-        ListHeaderComponent={
-          <View style={styles.hero}>
-            <View style={styles.coverWrap}>
-              {coverUrl ? (
-                <Image source={{ uri: coverUrl }} style={styles.coverImage} />
-              ) : null}
+        renderItem={renderItem}
+        ListHeaderComponent={() => {
+          return <View style={{ position: "relative" }}>
+            {coverUrl ? (
+              <Image
+                source={{ uri: coverUrl }}
+                blurRadius={24}
+                style={[styles.artworkBlur, StyleSheet.absoluteFill]}
+              />
+            ) : null}
+            <View style={{ paddingHorizontal: 16, flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingTop: insets.top }}>
+              <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+                <ChevronLeft size={24} color={colors.text} />
+              </Pressable>
             </View>
-
-            <View style={styles.infoRow}>
-              <View style={styles.infoColumn}>
-                  <Text numberOfLines={1} style={styles.albumTitle}>
-                    {albumData.name}
-                  </Text>
-                <Text numberOfLines={1} style={styles.artistText}>
-                  {artistNames}
-                </Text>
-                <Text style={styles.metaText}>
-                  {songs.length} tracks • {formatDuration(albumData.duration)}
-                </Text>
-                <Text style={[styles.qualityText, isCdQuality && styles.qualityTextCD, isLosslessQuality && styles.qualityTextLossless]}>
-                  {isCdQuality && 'Lossless'}
-                  {isLosslessQuality && 'Hi-Res Lossless'}
-                </Text>
+            <View style={styles.hero}>
+              <View style={styles.coverWrap}>
+                {coverUrl ? (
+                  <Image source={{ uri: coverUrl }} style={styles.coverImage} />
+                ) : null}
               </View>
-              <View style={styles.actionsRow}>
-                <DownloadButton
-                  listId={albumData.id}
-                  listType="album"
-                  listName={albumData.name}
-                  artistOrOwner={artistNames}
-                  coverArtId={albumData.coverArt}
-                  songs={songs}
-                  style={{ marginRight: 8, backgroundColor: "transparent", borderWidth: 0, padding: 0 }}
-                />
-                <TouchableScale
-                  onPress={() => {
-                    if (isStarred(albumData.id, 'album')) {
-                      unstar({ albumId: albumData.id });
-                    } else {
-                      star({ albumId: albumData.id });
-                    }
-                  }}
-                  style={styles.favouritesButton}
+
+              <View style={styles.infoRow}>
+                <Svg
+                  height="100%"
+                  width="100%"
+                  style={{ position: "absolute", bottom: 0, left: 0, right: 0 }}
                 >
-                  <Heart
-                    size={20}
-                    color={
-                      isStarred(albumData.id, 'album') ? '#ef4444' : colors.text
-                    }
-                    fill={
-                      isStarred(albumData.id, 'album') ? '#ef4444' : 'transparent'
-                    }
+                  <Defs>
+                    <LinearGradient id="grad" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <Stop offset="0%" stopColor={colors.background} stopOpacity="0" />
+                      <Stop
+                        offset="30%"
+                        stopColor={colors.background}
+                        stopOpacity="0.5"
+                      />
+                      <Stop
+                        offset="700%"
+                        stopColor={colors.background}
+                        stopOpacity="1"
+                      />
+                    </LinearGradient>
+                  </Defs>
+                  <Rect width="100%" height="100%" fill="url(#grad)" />
+                </Svg>
+                <View style={styles.infoColumn}>
+                    <Text numberOfLines={1} style={styles.albumTitle}>
+                      {albumData.name}
+                    </Text>
+                  <Text numberOfLines={1} style={styles.artistText}>
+                    {artistNames}
+                  </Text>
+                  <Text style={styles.metaText}>
+                    {formatCount(songs.length, 'track')} • {formatDuration(albumData.duration)}
+                    {(isCdQuality || isLosslessQuality) && "  "}
+                    {(isCdQuality || isLosslessQuality) && <Text style={[styles.qualityText, isCdQuality && styles.qualityTextCD, isLosslessQuality && styles.qualityTextLossless]}>
+                      {isCdQuality && 'Lossless'}
+                      {isLosslessQuality && 'Hi-Res Lossless'}
+                    </Text>}
+                  </Text>
+                </View>
+                <View style={styles.actionsRow}>
+                  <TouchableScale onPress={openAlbumMenu} style={styles.actionButton}>
+                    <EllipsisVertical size={18} color={colors.text} />
+                  </TouchableScale>
+                  <DownloadButton
+                    listId={albumData.id}
+                    listType="album"
+                    listName={albumData.name}
+                    artistOrOwner={artistNames}
+                    coverArtId={albumData.coverArt}
+                    songs={songs}
+                    style={styles.actionButton}
+                    size={18}
                   />
-                </TouchableScale>
-                <TouchableScale
-                  onPress={playShuffled}
-                  style={[styles.actionButton]}
-                >
-                  <Shuffle size={20} color={colors.text} />
-                </TouchableScale>
-                <TouchableScale
-                  onPress={() => playSong(songs, 0)}
-                  style={[styles.actionButton, styles.playButton]}
-                >
-                  <Play size={16} color={'#FFFFFF'} fill={'#FFFFFF'} />
-                </TouchableScale>
+                  <TouchableScale
+                    onPress={() => {
+                      if (isStarred(albumData.id, 'album')) {
+                        unstar({ albumId: albumData.id });
+                      } else {
+                        star({ albumId: albumData.id });
+                      }
+                    }}
+                    style={styles.actionButton}
+                  >
+                    <Heart
+                      size={18}
+                      color={
+                        isStarred(albumData.id, 'album') ? '#ef4444' : colors.text
+                      }
+                      fill={
+                        isStarred(albumData.id, 'album') ? '#ef4444' : 'transparent'
+                      }
+                    />
+                  </TouchableScale>
+                  <TouchableScale
+                    onPress={playShuffled}
+                    style={styles.actionButton}
+                  >
+                    <Shuffle size={18} color={colors.text} />
+                  </TouchableScale>
+                  <TouchableScale
+                    onPress={() => playSong(songs, 0)}
+                    style={[styles.actionButton, styles.playButton]}
+                  >
+                    <Play size={20} color={colors.background} fill={colors.background} strokeWidth={0.1} />
+                  </TouchableScale>
+                </View>
               </View>
             </View>
           </View>
-        }
-        renderItem={renderItem}
+        }}
         ListEmptyComponent={
           <Text style={styles.metaText}>
             No tracks available for this album.
