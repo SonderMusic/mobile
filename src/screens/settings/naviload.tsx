@@ -7,6 +7,7 @@ import { ChevronLeft, Globe, Lock } from 'lucide-react-native'
 import { useAppTheme } from '../../contexts/theme-context'
 import { getItem, setItem, STORES } from '../../utils/storage'
 import { KeyboardAvoidingView, useKeyboardAnimation } from 'react-native-keyboard-controller';
+import { getFontFamily } from '../../utils/fonts';
 
 function NaviloadSettingsScreen() {
   const navigation = useNavigation()
@@ -126,10 +127,11 @@ function NaviloadSettingsScreen() {
           backgroundColor: colors.primary,
         },
         nextButtonText: {
-          color: '#FFFFFF',
+          color: colors.background,
           fontSize: 16,
           textAlign: 'center',
           width: '100%',
+          fontFamily: getFontFamily(700, 'normal')
         },
       }),
     [colors, insets],
@@ -190,7 +192,7 @@ function NaviloadSettingsScreen() {
           android_ripple={{ color: 'rgba(34, 197, 94, 0.4)' }}
           onPress={handleSave}
         >
-          <Text style={styles.nextButtonText}>Log In</Text>
+          <Text style={styles.nextButtonText}>log in</Text>
         </Pressable>
       </Animated.View>
     </KeyboardAvoidingView>

@@ -5,6 +5,9 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
+  '@dablulite/rn-audio-stream':
+    hash: f47386dc8b6583210ae5098d386f6fa330eb6cdaf8a13ac0d36fde4828123146
+    path: patches/rn-audio-stream.patch
   react-native-track-player@4.1.2:
     hash: 073757cefe47fe9e23cdf5cd767874d18c7cda70c4ff95f653a8df134cbab183
     path: patches/react-native-track-player@4.1.2.patch
@@ -15,7 +18,7 @@ importers:
     dependencies:
       '@dablulite/rn-audio-stream':
         specifier: github:DaBluLite/rn-audio-stream
-        version: https://codeload.github.com/DaBluLite/rn-audio-stream/tar.gz/1fc551041b1c1be7b6fc7ec7ea59e93f28dbfb8d(react-native-track-player@4.1.2(patch_hash=073757cefe47fe9e23cdf5cd767874d18c7cda70c4ff95f653a8df134cbab183)(react-native@0.87.1(@babel/core@7.29.0)(@react-native-community/cli@20.2.0(typescript@6.0.3))(@react-native/metro-config@0.87.1(@babel/core@7.29.0))(@types/react@19.2.18)(react@19.2.8))(react@19.2.8))(react-native@0.87.1(@babel/core@7.29.0)(@react-native-community/cli@20.2.0(typescript@6.0.3))(@react-native/metro-config@0.87.1(@babel/core@7.29.0))(@types/react@19.2.18)(react@19.2.8))(react@19.2.8)
+        version: https://codeload.github.com/DaBluLite/rn-audio-stream/tar.gz/1fc551041b1c1be7b6fc7ec7ea59e93f28dbfb8d(patch_hash=f47386dc8b6583210ae5098d386f6fa330eb6cdaf8a13ac0d36fde4828123146)(react-native-track-player@4.1.2(patch_hash=073757cefe47fe9e23cdf5cd767874d18c7cda70c4ff95f653a8df134cbab183)(react-native@0.87.1(@babel/core@7.29.0)(@react-native-community/cli@20.2.0(typescript@6.0.3))(@react-native/metro-config@0.87.1(@babel/core@7.29.0))(@types/react@19.2.18)(react@19.2.8))(react@19.2.8))(react-native@0.87.1(@babel/core@7.29.0)(@react-native-community/cli@20.2.0(typescript@6.0.3))(@react-native/metro-config@0.87.1(@babel/core@7.29.0))(@types/react@19.2.18)(react@19.2.8))(react@19.2.8)
       '@react-native-community/netinfo':
         specifier: ^12.0.1
         version: 12.0.1(react-native@0.87.1(@babel/core@7.29.0)(@react-native-community/cli@20.2.0(typescript@6.0.3))(@react-native/metro-config@0.87.1(@babel/core@7.29.0))(@types/react@19.2.18)(react@19.2.8))(react@19.2.8)
@@ -6796,7 +6799,7 @@ snapshots:
       - react
       - react-native
 
-  '@dablulite/rn-audio-stream@https://codeload.github.com/DaBluLite/rn-audio-stream/tar.gz/1fc551041b1c1be7b6fc7ec7ea59e93f28dbfb8d(react-native-track-player@4.1.2(patch_hash=073757cefe47fe9e23cdf5cd767874d18c7cda70c4ff95f653a8df134cbab183)(react-native@0.87.1(@babel/core@7.29.0)(@react-native-community/cli@20.2.0(typescript@6.0.3))(@react-native/metro-config@0.87.1(@babel/core@7.29.0))(@types/react@19.2.18)(react@19.2.8))(react@19.2.8))(react-native@0.87.1(@babel/core@7.29.0)(@react-native-community/cli@20.2.0(typescript@6.0.3))(@react-native/metro-config@0.87.1(@babel/core@7.29.0))(@types/react@19.2.18)(react@19.2.8))(react@19.2.8)':
+  '@dablulite/rn-audio-stream@https://codeload.github.com/DaBluLite/rn-audio-stream/tar.gz/1fc551041b1c1be7b6fc7ec7ea59e93f28dbfb8d(patch_hash=f47386dc8b6583210ae5098d386f6fa330eb6cdaf8a13ac0d36fde4828123146)(react-native-track-player@4.1.2(patch_hash=073757cefe47fe9e23cdf5cd767874d18c7cda70c4ff95f653a8df134cbab183)(react-native@0.87.1(@babel/core@7.29.0)(@react-native-community/cli@20.2.0(typescript@6.0.3))(@react-native/metro-config@0.87.1(@babel/core@7.29.0))(@types/react@19.2.18)(react@19.2.8))(react@19.2.8))(react-native@0.87.1(@babel/core@7.29.0)(@react-native-community/cli@20.2.0(typescript@6.0.3))(@react-native/metro-config@0.87.1(@babel/core@7.29.0))(@types/react@19.2.18)(react@19.2.8))(react@19.2.8)':
     dependencies:
       react: 19.2.8
       react-native: 0.87.1(@babel/core@7.29.0)(@react-native-community/cli@20.2.0(typescript@6.0.3))(@react-native/metro-config@0.87.1(@babel/core@7.29.0))(@types/react@19.2.18)(react@19.2.8)

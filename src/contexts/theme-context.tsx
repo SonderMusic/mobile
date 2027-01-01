@@ -61,14 +61,13 @@ interface CommonColors {
   faint: string;
   subtle: string;
   line: string;
-  surface: string;
 }
 
 const commonColors: CommonColors = {
   faint: '#9898A20A',
   subtle: '#9898A21F',
   line: '#2B2B2B',
-  surface: '#141414',
+
 };
 
 // React Navigation only exposes four font slots. Each one maps to a specific
@@ -97,13 +96,14 @@ const lightColors: AppThemeColors = {
   background: '#FFFFFF',
   card: '#f6f7fb',
   text: '#0a0a0a',
-  textMuted: '#b3b3b3',
+  textMuted: '#737373',
   border: '#d8e0ea',
   primary: '#000000',
   notification: '#ef4444',
   secondLayer: '#e8e8e8',
   secondLayerThin: '#9898A21F',
   secondLayerThinActive: '#4D4D5A4D',
+  surface: '#EBEBEB',
   ...commonColors,
 };
 
@@ -118,6 +118,7 @@ const darkColors: AppThemeColors = {
   secondLayer: '#121212',
   secondLayerThin: '#9898A21F',
   secondLayerThinActive: '#4D4D5A4D',
+  surface: '#141414',
   ...commonColors,
 };
 

@@ -183,45 +183,10 @@ function HomeScreenInternal({
           fontSize: 16,
           fontWeight: '600',
         },
-        greeting: {
-          color: colors.textMuted,
-          fontSize: 12, // text-xs
-          fontWeight: '600', // font-semibold
-          letterSpacing: 1.2, // tracking-widest (0.1em × 12px)
-          textTransform: 'uppercase',
-          marginBottom: 4,
-        },
-        greeter: {
-          color: colors.text,
-          fontSize: 18,
-          fontWeight: '700',
-          flex: 1,
-          flexShrink: 1,
-          minWidth: 0,
-          width: '50%',
-        },
         container: {
           paddingBottom: insets.bottom + 160,
           paddingHorizontal: 20,
           gap: 24,
-        },
-        headerContainer: {
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          zIndex: 10,
-          paddingTop: insets.top + 4,
-          paddingBottom: 16,
-          paddingLeft: 16,
-          paddingRight: 16,
-          backgroundColor: colors.background,
-        },
-        headerRow: {
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 8,
-          justifyContent: 'flex-end',
         },
         title: {
           fontSize: 32,
@@ -229,23 +194,25 @@ function HomeScreenInternal({
           color: colors.text,
         },
         settingsButton: {
-          padding: 8,
+          padding: 10,
           borderRadius: 64,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
+          backgroundColor: colors.background,
+          borderColor: colors.line,
           borderWidth: 1,
         },
         carButton: {
-          padding: 8,
-          borderRadius: 64,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
-          borderWidth: 1,
+          padding: 10
         },
         headerActions: {
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 8,
+          borderRadius: 50,
+          position: 'absolute',
+          backgroundColor: colors.background,
+          minWidth: 0,
+          flexGrow: 0,
+          borderColor: colors.line,
+          borderWidth: 1,
         },
         nextButtonContainer: {
           overflow: 'hidden',
@@ -268,17 +235,13 @@ function HomeScreenInternal({
         },
         greetingWrapper: {
           flexDirection: 'row',
-          justifyContent: 'space-between',
           alignItems: 'center',
           gap: 8,
-          width: '100%',
-          maxWidth: '100%',
           minWidth: 0,
           position: 'absolute',
-          top: insets.top,
-          left: 16,
-          right: 16,
+          paddingTop: insets.top,
           zIndex: 1000,
+          left: 16,
         },
         mostPlayedGrid: {
           flexDirection: 'row',
@@ -603,40 +566,33 @@ function HomeScreenInternal({
             colors={[colors.text]}
           />
         }
+        stickyHeaderIndices={[0]}
         scrollEventThrottle={16}
       >
         <View style={styles.greetingWrapper}>
-          <TouchableScale
-            style={[
-              styles.settingsButton,
-              subsonicEnabled && loggedIn
-                ? { padding: 0, flexDirection: 'row', alignItems: 'center' }
-                : {},
-            ]}
-            onPress={openUserFlyout}
-          >
-            {subsonicEnabled && loggedIn ? (
-              <>
-                <Image src={userAvatar || undefined} width={40} height={40} />
-                <ChevronDown
-                  size={16}
-                  color={colors.text}
-                  style={{ margin: 8 }}
-                />
-              </>
-            ) : (
-              <Cog size={24} color={colors.text} />
-            )}
-          </TouchableScale>
-          <View style={{ minWidth: 0, flexShrink: 1, flex: 1 }}>
-            <Text numberOfLines={2} style={styles.greeter}>
-              {getGreeting(subsonicService.username)}
-            </Text>
-          </View>
           <View style={styles.headerActions}>
+            <TouchableScale
+              onPress={openUserFlyout}
+              style={{
+                flexDirection: "row"
+              }}
+            >
+              {subsonicEnabled && loggedIn ? (
+                <>
+                  <Image src={userAvatar || undefined} width={38} height={38} />
+                  <ChevronDown
+                    size={16}
+                    color={colors.text}
+                    style={{ margin: 11, marginLeft: 4 }}
+                  />
+                </>
+              ) : (
+                <Cog size={18} color={colors.text} style={{ margin: 10 }} />
+              )}
+            </TouchableScale>
             <TouchableScale accessibilityLabel="Connect to" style={styles.carButton} onPress={openRemote}>
               {connecting ? <ActivityIndicator color={colors.text} /> : (
-                <MonitorSmartphone size={24} color={activeDesktop ? '#22c55e' : colors.text} />
+                <MonitorSmartphone size={18} color={activeDesktop ? '#22c55e' : colors.text} />
               )}
             </TouchableScale>
             <TouchableScale
@@ -645,7 +601,7 @@ function HomeScreenInternal({
                 navigation.getParent()?.getParent()?.navigate('CarHome')
               }
             >
-              <Car size={24} color={colors.text} />
+              <Car size={18} color={colors.text} />
             </TouchableScale>
           </View>
         </View>

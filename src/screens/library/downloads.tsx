@@ -193,11 +193,13 @@ function DownloadsScreen({ navigation }: NativeStackScreenProps<LibraryStackPara
         header: {
           flexDirection: 'row',
           alignItems: 'center',
-          justifyContent: 'space-between',
+          gap: 8,
           paddingHorizontal: 16,
           marginBottom: 16,
         },
         headerLeft: {
+          flex: 1,
+          minWidth: 0,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 8,
@@ -219,8 +221,7 @@ function DownloadsScreen({ navigation }: NativeStackScreenProps<LibraryStackPara
           paddingHorizontal: 12,
           paddingVertical: 6,
           borderRadius: 999,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
+          borderColor: colors.line,
           borderWidth: 1,
         },
         clearText: {
@@ -395,7 +396,9 @@ function DownloadsScreen({ navigation }: NativeStackScreenProps<LibraryStackPara
           >
             <ChevronLeft size={18} color={colors.text} />
           </Pressable>
-          <Text style={styles.title}>downloads</Text>
+          <Text style={styles.title} numberOfLines={1}>
+            downloads
+          </Text>
         </View>
         {totalUsage.completedCount > 0 && (
           <Pressable onPress={handleClearAll} style={styles.clearButton}>

@@ -9,6 +9,7 @@ import { useAppTheme } from '../../contexts/theme-context';
 import { version } from '../../../package.json';
 import Wordmark from '../../components/wordmark';
 import { getFontFamily } from '../../utils/fonts';
+import TouchableScale from '../../components/touchable-scale';
 
 const policies = [
   { label: 'Terms of Service', url: 'https://sonder.dablulite.dev/tos' },
@@ -48,11 +49,10 @@ export default function AboutSettingsScreen() {
           marginHorizontal: 16,
         },
         backButton: {
-          padding: 8,
+          padding: 10,
           borderRadius: 64,
           marginRight: 8,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
+          borderColor: colors.line,
           borderWidth: 1,
         },
         title: {
@@ -98,15 +98,12 @@ export default function AboutSettingsScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
+        <TouchableScale
           onPress={() => navigation.goBack()}
           style={styles.backButton}
         >
-          <ChevronLeft size={24} color={colors.text} />
-        </Pressable>
-        <Text style={styles.title}>About</Text>
+          <ChevronLeft size={18} color={colors.text} />
+        </TouchableScale>
       </View>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.description}>

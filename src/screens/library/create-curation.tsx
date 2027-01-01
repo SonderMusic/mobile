@@ -7,7 +7,7 @@ import { useAppTheme } from '../../contexts/theme-context'
 import { useCurations } from '../../contexts/curations-context'
 import { useFavourites } from '../../contexts/favourites-context'
 import TailwindGradientView from '../../components/tailwind-gradient-view'
-import { Switch } from 'react-native-paper'
+import { Switch } from '../../components/switch'
 import { LibraryStackParamList } from '../../types';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 
@@ -373,6 +373,7 @@ function CreateCurationScreen({ navigation }: NativeStackScreenProps<LibraryStac
             <Text style={styles.settingTitle}>Featured</Text>
           </View>
           <Switch
+            accessibilityLabel="Featured"
             value={featured}
             onValueChange={setFeatured}
           />

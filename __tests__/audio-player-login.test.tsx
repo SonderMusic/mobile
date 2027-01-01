@@ -9,6 +9,9 @@ import NetInfo from '@react-native-community/netinfo';
 import RNFS from 'react-native-fs';
 import { useOfflineDownloadStore } from '../src/stores/offline-downloads-store';
 
+jest.mock('@dablulite/rn-audio-stream', () => ({
+  isAudioEnhancementAvailable: () => true,
+}));
 jest.mock('react-native-quick-crypto', () => require('node:crypto'));
 jest.mock('../src/utils/storage', () => {
   const stores = new Map<string, unknown>();
@@ -42,6 +45,7 @@ let renderer: ReactTestRenderer | undefined;
 const originalFetch = globalThis.fetch;
 const song = { id: 'song-1', title: 'First song', coverArt: 'cover-1' } as SubsonicSong;
 const setQueue = jest.fn(async (_tracks: { url: string }[], _index: number, _autoplay: boolean) => {});
+const setAudioEnhancement = jest.fn(async () => {});
 const stop = jest.fn(async () => {});
 const clearNativeQueue = jest.fn(async () => {});
 
@@ -71,6 +75,7 @@ beforeEach(async () => {
     },
     on: jest.fn(() => () => {}),
     setQueue,
+    setAudioEnhancement,
     stop,
     clearQueue: clearNativeQueue,
   } as unknown as Awaited<ReturnType<typeof getOrCreatePlayer>>);
@@ -228,4 +233,26 @@ it('does not queue a missing downloaded file when the internet is unreachable', 
 
   expect(setQueue).not.toHaveBeenCalled();
   expect(controls.error).toBe('No playable tracks available offline');
+});
+
+
+it('applies queued enhancement changes and restores the mode after bit-perfect bypass', async () => {
+  expect(controls.enhancementEnabled).toBe(false);
+  await act(async () => {
+    await Promise.all([
+      controls.updateSettings({ enhancementEnabled: true }),
+      controls.updateSettings({ enhancementMode: 'strong' }),
+      controls.updateSettings({ bitPerfectEnabled: true }),
+    ]);
+  });
+  expect(setAudioEnhancement).toHaveBeenLastCalledWith({
+    enabled: true, mode: 'strong', bitPerfect: true, lossyOnly: true,
+  });
+  await act(async () => controls.updateSettings({ bitPerfectEnabled: false }));
+  expect(setAudioEnhancement).toHaveBeenLastCalledWith({
+    enabled: true, mode: 'strong', bitPerfect: false, lossyOnly: true,
+  });
+  expect(getItem(STORES.SETTINGS, 'audio-player-enhancement-mode')).toBe('strong');
+  expect(getItem(STORES.SETTINGS, 'audio-player-enhancement')).toBe(true);
+  expect(setQueue).not.toHaveBeenCalled();
 });

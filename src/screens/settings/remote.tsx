@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Linking,
   Pressable,
@@ -14,6 +14,8 @@ import { SettingsStackParamList } from '../../types';
 import Text from '../../components/text';
 import { useAppTheme } from '../../contexts/theme-context';
 import { useRemote, forget, pair } from '../../stores/sonder-remote';
+import { getFontFamily } from '../../utils/fonts';
+import TouchableScale from '../../components/touchable-scale';
 
 function Scanner({ read }: { read: (value: string) => void }) {
   const { Camera, useCameraDevice, useCodeScanner } =
@@ -27,7 +29,7 @@ function Scanner({ read }: { read: (value: string) => void }) {
   });
   return device ? (
     <Camera
-      style={styles.camera}
+      style={{ height: 260, borderRadius: 18, overflow: 'hidden' }}
       device={device}
       isActive
       codeScanner={codeScanner}
@@ -83,6 +85,34 @@ export default function RemoteSettings({
       busy.current = false;
     }
   }
+
+  const styles = useMemo(() => StyleSheet.create({
+    page: { paddingHorizontal: 20, gap: 20 },
+    backButton: {
+      padding: 10,
+      borderRadius: 64,
+      marginRight: 8,
+      borderColor: colors.line,
+      borderWidth: 1,
+    },
+    title: {
+      fontSize: 32,
+      color: colors.text,
+      fontFamily: getFontFamily(700, 'normal', 'instrumentSans'),
+    },
+    heading: { fontSize: 20, fontWeight: '600', marginTop: 12 },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    header: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: 8,
+    },
+    field: { borderWidth: 1, borderRadius: 14, padding: 14 },
+    button: { justifyContent: 'center', padding: 14, borderRadius: 30 },
+    camera: { height: 260, borderRadius: 18, overflow: 'hidden' },
+    detail: { flex: 1 },
+  }), [colors]);
+
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
@@ -92,15 +122,14 @@ export default function RemoteSettings({
         { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 140 },
       ]}
     >
-      <View style={styles.row}>
-        <Pressable
-          accessibilityLabel="Back"
-          hitSlop={12}
+      <View style={styles.header}>
+        <TouchableScale
           onPress={() => navigation.goBack()}
+          style={styles.backButton}
         >
-          <ChevronLeft color={colors.text} />
-        </Pressable>
-        <Text style={[styles.title, ink]}>Sonder Remote</Text>
+          <ChevronLeft size={18} color={colors.text} />
+        </TouchableScale>
+        <Text style={[styles.title, ink]}>sonder remote</Text>
       </View>
       <Text style={muted}>
         On the same Wi-Fi, open Remote in Sonder Desktop and generate a control
@@ -159,13 +188,3 @@ export default function RemoteSettings({
     </ScrollView>
   );
 }
-const styles = StyleSheet.create({
-  page: { paddingHorizontal: 20, gap: 20 },
-  title: { fontSize: 28, fontWeight: '700' },
-  heading: { fontSize: 20, fontWeight: '600', marginTop: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  field: { borderWidth: 1, borderRadius: 14, padding: 14 },
-  button: { justifyContent: 'center', padding: 14, borderRadius: 30 },
-  camera: { height: 260, borderRadius: 18, overflow: 'hidden' },
-  detail: { flex: 1 },
-});

@@ -24,6 +24,8 @@
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
             android:value="com.reactnative.googlecast.GoogleCastOptionsProvider" />
+        <meta-data android:name="com.reactnative.googlecast.RECEIVER_APPLICATION_ID"
+            android:value="@string/cast_receiver_id" />
     <meta-data
       android:name="com.doublesymmetry.trackplayer.notification_icon"
       android:resource="@drawable/ic_notification" />

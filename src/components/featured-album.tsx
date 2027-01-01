@@ -88,10 +88,7 @@ export const FeaturedAlbum: React.FC<FeaturedAlbumProps> = ({
           justifyContent: 'space-between',
         },
         title: {
-          color:
-            currentTheme === 'dark'
-              ? 'rgba(255, 255, 255, 0.4)'
-              : 'rgba(0, 0, 0, 0.4)',
+          color: 'rgba(255, 255, 255, 0.4)',
           fontSize: 12,           // text-xs
           fontWeight: '600',      // font-semibold
           letterSpacing: 1.2,     // tracking-widest (0.1em × 12px)
@@ -103,7 +100,7 @@ export const FeaturedAlbum: React.FC<FeaturedAlbumProps> = ({
         hintText: {
           marginTop: 10,
           textAlign: 'center',
-          color: colors.textMuted,
+          color: `#b3b3b3`,
           fontSize: 12,
         },
         albumCover: {
@@ -117,10 +114,7 @@ export const FeaturedAlbum: React.FC<FeaturedAlbumProps> = ({
         coverOverlay: {
           position: 'absolute',
           inset: 0,
-          backgroundColor:
-            currentTheme === 'dark'
-              ? 'rgba(0, 0, 0, 0.5)'
-              : 'rgba(255, 255, 255, 0.3)',
+          backgroundColor: 'rgba(0, 0, 0, 0.5)',
         },
         overlayInfo: {
           flex: 1,
@@ -137,24 +131,18 @@ export const FeaturedAlbum: React.FC<FeaturedAlbumProps> = ({
           letterSpacing: 1.6,
           textTransform: 'uppercase',
           marginBottom: 4,
-          color:
-            currentTheme === 'dark'
-              ? 'rgba(255, 255, 255, 0.6)'
-              : 'rgba(0, 0, 0, 0.5)',
+          color: 'rgba(255, 255, 255, 0.6)',
         },
         albumTitle: {
           fontWeight: 'semibold',
-          color: currentTheme === 'dark' ? '#FFFFFF' : '#000000',
+          color: '#FFFFFF',
           fontSize: 18,
           lineHeight: 28,
         },
         albumArtist: {
           fontSize: 14,
           lineHeight: 20,
-          color:
-            currentTheme === 'dark'
-              ? 'rgba(255, 255, 255, 0.6)'
-              : 'rgba(0, 0, 0, 0.5)',
+          color: 'rgba(255, 255, 255, 0.6)',
         },
         infoBox: {
           paddingHorizontal: 16,
@@ -170,7 +158,7 @@ export const FeaturedAlbum: React.FC<FeaturedAlbumProps> = ({
               : 'rgba(0, 0, 0, 0.4)',
         },
         playButton: {
-          backgroundColor: colors.text,
+          backgroundColor: '#ffffff',
           paddingHorizontal: 12,
           paddingVertical: 12,
           borderRadius: 9999,
@@ -250,7 +238,7 @@ export const FeaturedAlbum: React.FC<FeaturedAlbumProps> = ({
                 onPress={handlePlay}
                 style={styles.playButton}
               >
-                <Play color={colors.background} fill={colors.background} strokeWidth={0.1} size={20} />
+                <Play color={'#000000'} fill={'#000000'} strokeWidth={0.1} size={20} />
               </TouchableScale>
             </View>
           </View>

@@ -11,6 +11,7 @@ import {
 import { useAudioPlayer } from '../src/contexts/audio-player-context';
 import StorageSettingsScreen from '../src/screens/settings/storage';
 
+jest.mock('react-native-reanimated', () => ({ View: 'AnimatedView' }));
 jest.mock('react-native', () => ({
   ActivityIndicator: 'ActivityIndicator',
   AppState: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
@@ -19,7 +20,6 @@ jest.mock('react-native', () => ({
   ScrollView: 'ScrollView',
   StyleSheet: { create: (styles: unknown) => styles },
   View: 'View',
-  Switch: 'Switch',
 }));
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ goBack: jest.fn() }),

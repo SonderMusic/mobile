@@ -8,9 +8,16 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, ChevronDown, ChevronLeft, RefreshCw } from 'lucide-react-native';
+import {
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  RefreshCw,
+} from 'lucide-react-native';
+import { isAudioEnhancementAvailable } from '@dablulite/rn-audio-stream';
+import { enhancementModes } from '../../utils/audioEnhancement';
 import { useFlyout } from '../../components/flyout-menu';
-import { Switch } from 'react-native-paper';
+import { Switch } from '../../components/switch';
 import Text from '../../components/text';
 import { useAppTheme } from '../../contexts/theme-context';
 import { useAudioPlayer } from '../../contexts/audio-player-context';
@@ -23,10 +30,14 @@ import {
   isLowTranscodingBitrate,
   type TranscodingProfile,
 } from '../../types/transcoding';
+import TouchableScale from '../../components/touchable-scale';
+import { getFontFamily } from '../../utils/fonts';
 
 function formatLabel(format: TranscodingProfile['format']): string {
   if (format === 'flac16') return 'Lossless';
-  return format.toUpperCase() === 'AAC' ? 'AAC' : format[0].toUpperCase() + format.slice(1);
+  return format.toUpperCase() === 'AAC'
+    ? 'AAC'
+    : format[0].toUpperCase() + format.slice(1);
 }
 
 function AudioSettingsScreen() {
@@ -43,11 +54,18 @@ function AudioSettingsScreen() {
     autoplayEnabled,
     exclusiveEnabled,
     bitPerfectEnabled,
+    enhancementEnabled,
+    enhancementMode,
+    isCasting,
     dataSaverEnabled,
     audioDevice,
     getAudioDevices,
   } = useAudioPlayer();
-  const [usbDevices, setUsbDevices] = useState<{ id: string; name: string }[]>([]);
+  const available = isAudioEnhancementAvailable();
+  const mode = enhancementModes.find(item => item.id === enhancementMode) ?? enhancementModes[0];
+  const [usbDevices, setUsbDevices] = useState<{ id: string; name: string }[]>(
+    [],
+  );
   const [transcoding, setTranscoding] = useState<TranscodingDiscovery>(() =>
     subsonicService.getTranscodingInfo(),
   );
@@ -57,22 +75,32 @@ function AudioSettingsScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
-    getAudioDevices().then(setUsbDevices).catch(() => undefined);
+    getAudioDevices()
+      .then(setUsbDevices)
+      .catch(() => undefined);
   }, [getAudioDevices]);
 
   useEffect(() => {
-    const unsubscribeTranscoding = subsonicService.onTranscodingChanged(info => {
-      setTranscoding(info);
-      setSelectedProfileId(subsonicService.getSelectedTranscodingProfileId());
-    });
-    const unsubscribeCredentials = subsonicService.onCredentialsChanged(status => {
-      if (status.configured) {
-        subsonicService.discoverTranscoding().catch(() => undefined);
-      } else {
-        setTranscoding({ status: 'unavailable', profiles: [], reason: 'request-failed' });
-        setSelectedProfileId(ORIGINAL_TRANSCODING_PROFILE_ID);
-      }
-    });
+    const unsubscribeTranscoding = subsonicService.onTranscodingChanged(
+      info => {
+        setTranscoding(info);
+        setSelectedProfileId(subsonicService.getSelectedTranscodingProfileId());
+      },
+    );
+    const unsubscribeCredentials = subsonicService.onCredentialsChanged(
+      status => {
+        if (status.configured) {
+          subsonicService.discoverTranscoding().catch(() => undefined);
+        } else {
+          setTranscoding({
+            status: 'unavailable',
+            profiles: [],
+            reason: 'request-failed',
+          });
+          setSelectedProfileId(ORIGINAL_TRANSCODING_PROFILE_ID);
+        }
+      },
+    );
     if (subsonicService.hasCredentials()) {
       subsonicService.discoverTranscoding().catch(() => undefined);
     }
@@ -103,7 +131,9 @@ function AudioSettingsScreen() {
 
   const profiles = transcoding.profiles;
   const { lowServerDefault, lowProfile } = useMemo(() => {
-    const availableLowProfiles = profiles.filter(profile => profile.format !== 'flac16');
+    const availableLowProfiles = profiles.filter(
+      profile => profile.format !== 'flac16',
+    );
     const selectedDiscoveredProfile = availableLowProfiles.find(
       profile => profile.id === selectedProfileId,
     );
@@ -113,31 +143,41 @@ function AudioSettingsScreen() {
       ['opus', 'mp3', 'aac', 'ogg'].includes(storedFormat) &&
       isLowTranscodingBitrate(parsedRate)
         ? {
-            format: storedFormat as Exclude<TranscodingProfile['format'], 'flac16'>,
+            format: storedFormat as Exclude<
+              TranscodingProfile['format'],
+              'flac16'
+            >,
             rateKbps: parsedRate,
           }
         : undefined;
-    const selectedFormat = selectedDiscoveredProfile?.format ?? selectedVariant?.format;
-    const selectedRate = selectedDiscoveredProfile?.rateKbps ?? selectedVariant?.rateKbps;
+    const selectedFormat =
+      selectedDiscoveredProfile?.format ?? selectedVariant?.format;
+    const selectedRate =
+      selectedDiscoveredProfile?.rateKbps ?? selectedVariant?.rateKbps;
     const lowFormatProfile =
       availableLowProfiles.find(profile => profile.format === selectedFormat) ??
       availableLowProfiles.find(profile => profile.format === 'opus') ??
       availableLowProfiles.find(profile => profile.serverDefault) ??
       availableLowProfiles[0];
     const serverDefault = availableLowProfiles.find(
-      profile => profile.format === lowFormatProfile?.format && profile.serverDefault,
+      profile =>
+        profile.format === lowFormatProfile?.format && profile.serverDefault,
     );
     const selectedLowRate =
       selectedFormat === lowFormatProfile?.format &&
       selectedRate &&
       isLowTranscodingBitrate(selectedRate)
         ? selectedRate
-        : serverDefault?.rateKbps && isLowTranscodingBitrate(serverDefault.rateKbps)
-          ? serverDefault.rateKbps
-          : 96;
+        : serverDefault?.rateKbps &&
+          isLowTranscodingBitrate(serverDefault.rateKbps)
+        ? serverDefault.rateKbps
+        : 96;
     const qualityProfile: TranscodingProfile | undefined = lowFormatProfile
       ? {
-          id: createTranscodingProfileId(lowFormatProfile.format, selectedLowRate),
+          id: createTranscodingProfileId(
+            lowFormatProfile.format,
+            selectedLowRate,
+          ),
           format: lowFormatProfile.format,
           rateKbps: selectedLowRate,
           serverDefault: serverDefault?.rateKbps === selectedLowRate,
@@ -158,13 +198,21 @@ function AudioSettingsScreen() {
         const selected = selectedProfileId === id;
         return {
           id,
-          label: `${rateKbps} kbps${rateKbps === serverDefaultRate ? ' · Server default' : ''}`,
+          label: `${rateKbps} kbps${
+            rateKbps === serverDefaultRate ? ' · Server default' : ''
+          }`,
           icon: selected ? Check : undefined,
           onPress: () => selectProfile(id),
         };
       }),
     });
-  }, [lowProfile, lowServerDefault, openFlyout, selectProfile, selectedProfileId]);
+  }, [
+    lowProfile,
+    lowServerDefault,
+    openFlyout,
+    selectProfile,
+    selectedProfileId,
+  ]);
 
   const styles = useMemo(
     () =>
@@ -185,19 +233,16 @@ function AudioSettingsScreen() {
           marginHorizontal: 16,
         },
         backButton: {
-          width: 44,
-          height: 44,
-          alignItems: 'center',
-          justifyContent: 'center',
-          borderRadius: 24,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
+          padding: 10,
+          borderRadius: 64,
+          marginRight: 8,
+          borderColor: colors.line,
           borderWidth: 1,
         },
         title: {
           fontSize: 32,
-          fontWeight: '100',
           color: colors.text,
+          fontFamily: getFontFamily(700, 'normal', 'instrumentSans'),
         },
         settingRow: {
           flexDirection: 'row',
@@ -380,7 +425,9 @@ function AudioSettingsScreen() {
             )}
             {options?.recommended && (
               <View style={[styles.badge, { backgroundColor: colors.primary }]}>
-                <Text style={[styles.badgeText, { color: colors.background }]}>Recommended</Text>
+                <Text style={[styles.badgeText, { color: colors.background }]}>
+                  Recommended
+                </Text>
               </View>
             )}
           </View>
@@ -411,11 +458,22 @@ function AudioSettingsScreen() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.headerRow}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
-          <ChevronLeft size={24} color={colors.text} />
-        </Pressable>
-        <Text style={styles.title}>Playback</Text>
+      <View
+        style={{
+          alignItems: 'center',
+          flexDirection: 'row',
+          gap: 8,
+          marginBottom: 16,
+          marginHorizontal: 16,
+        }}
+      >
+        <TouchableScale
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+        >
+          <ChevronLeft size={18} color={colors.text} />
+        </TouchableScale>
+        <Text style={styles.title}>playback</Text>
       </View>
 
       <Pressable
@@ -425,9 +483,15 @@ function AudioSettingsScreen() {
       >
         <View style={styles.textWrap}>
           <Text style={styles.settingTitle}>Gapless Playback</Text>
-          <Text style={styles.settingSubtitle}>Remove silence between tracks</Text>
+          <Text style={styles.settingSubtitle}>
+            Remove silence between tracks
+          </Text>
         </View>
-        <Switch value={gaplessEnabled} onValueChange={value => updateSettings({ gaplessEnabled: value })} />
+        <Switch
+          accessibilityLabel="Gapless Playback"
+          value={gaplessEnabled}
+          onValueChange={value => updateSettings({ gaplessEnabled: value })}
+        />
       </Pressable>
 
       <Pressable
@@ -437,10 +501,70 @@ function AudioSettingsScreen() {
       >
         <View style={styles.textWrap}>
           <Text style={styles.settingTitle}>Autoplay</Text>
-          <Text style={styles.settingSubtitle}>Fill the queue with similar songs when playback ends</Text>
+          <Text style={styles.settingSubtitle}>
+            Fill the queue with similar songs when playback ends
+          </Text>
         </View>
-        <Switch value={autoplayEnabled} onValueChange={value => updateSettings({ autoplayEnabled: value })} />
+        <Switch
+          accessibilityLabel="Autoplay"
+          value={autoplayEnabled}
+          onValueChange={value => updateSettings({ autoplayEnabled: value })}
+        />
       </Pressable>
+
+      <Pressable
+        onPress={() => updateSettings({ enhancementEnabled: !enhancementEnabled })}
+        disabled={!available}
+        android_ripple={{ color: colors.secondLayer }}
+        style={styles.settingRow}
+      >
+        <View style={styles.textWrap}>
+          <Text style={styles.settingTitle}>Lossy Audio Enhancer</Text>
+          <Text style={styles.settingSubtitle}>
+            {!available
+              ? 'Unavailable in this build'
+              : enhancementEnabled && bitPerfectEnabled
+              ? 'Paused while Bit-Perfect Playback is on'
+              : enhancementEnabled && isCasting
+              ? 'Resumes when playback returns to this device'
+              : 'Reduce compression artifacts and control peaks on lossy tracks. Lossless audio stays unchanged.'}
+          </Text>
+        </View>
+        <Switch
+          accessibilityLabel="Lossy Audio Enhancer"
+          value={available && enhancementEnabled}
+          disabled={!available}
+          onValueChange={value => updateSettings({ enhancementEnabled: value })}
+        />
+      </Pressable>
+
+      {available && enhancementEnabled && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Enhancement mode, ${mode.label}`}
+          onPress={() =>
+            openFlyout({
+              title: 'Enhancement mode',
+              subtitle: 'Applies to supported lossy audio on this device',
+              actions: enhancementModes.map(item => ({
+                id: item.id,
+                label: item.label,
+                icon: mode.id === item.id ? Check : undefined,
+                onPress: () => updateSettings({ enhancementMode: item.id }),
+              })),
+            })
+          }
+          android_ripple={{ color: colors.secondLayer }}
+          style={styles.settingRow}
+        >
+          <View style={styles.textWrap}>
+            <Text style={styles.settingTitle}>Enhancement mode</Text>
+            <Text style={styles.settingSubtitle}>{mode.detail}</Text>
+          </View>
+          <Text style={{ color: colors.primary }}>{mode.label}</Text>
+          <ChevronDown size={16} color={colors.textMuted} />
+        </Pressable>
+      )}
 
       <Pressable
         onPress={() => updateSettings({ exclusiveEnabled: !exclusiveEnabled })}
@@ -449,22 +573,37 @@ function AudioSettingsScreen() {
       >
         <View style={styles.textWrap}>
           <Text style={styles.settingTitle}>USB Exclusive Mode</Text>
-          <Text style={styles.settingSubtitle}>Request exclusive access to USB DAC (bypass Android mixer/EQ)</Text>
+          <Text style={styles.settingSubtitle}>
+            Request exclusive access to USB DAC (bypass Android mixer/EQ)
+          </Text>
         </View>
-        <Switch value={exclusiveEnabled} onValueChange={value => updateSettings({ exclusiveEnabled: value })} />
+        <Switch
+          accessibilityLabel="USB Exclusive Mode"
+          value={exclusiveEnabled}
+          onValueChange={value => updateSettings({ exclusiveEnabled: value })}
+        />
       </Pressable>
 
       <Pressable
-        onPress={() => updateSettings({ bitPerfectEnabled: !bitPerfectEnabled })}
+        onPress={() =>
+          updateSettings({ bitPerfectEnabled: !bitPerfectEnabled })
+        }
         android_ripple={{ color: colors.secondLayer }}
-        style={[styles.settingRow, !exclusiveEnabled && { opacity: 0.5 }]}
-        disabled={!exclusiveEnabled}
+        style={[styles.settingRow, !exclusiveEnabled && !bitPerfectEnabled && { opacity: 0.5 }]}
+        disabled={!exclusiveEnabled && !bitPerfectEnabled}
       >
         <View style={styles.textWrap}>
           <Text style={styles.settingTitle}>Bit-Perfect Playback</Text>
-          <Text style={styles.settingSubtitle}>Match sample rate & bit depth to current track (best effort)</Text>
+          <Text style={styles.settingSubtitle}>
+            Match sample rate & bit depth to current track (best effort)
+          </Text>
         </View>
-        <Switch value={bitPerfectEnabled} onValueChange={value => updateSettings({ bitPerfectEnabled: value })} disabled={!exclusiveEnabled} />
+        <Switch
+          accessibilityLabel="Bit-Perfect Playback"
+          value={bitPerfectEnabled}
+          onValueChange={value => updateSettings({ bitPerfectEnabled: value })}
+          disabled={!exclusiveEnabled && !bitPerfectEnabled}
+        />
       </Pressable>
 
       {exclusiveEnabled && usbDevices.length > 0 && (
@@ -474,10 +613,23 @@ function AudioSettingsScreen() {
             <Pressable
               key={device.id}
               onPress={() => updateSettings({ audioDevice: device.id })}
-              style={{ paddingVertical: 8, flexDirection: 'row', justifyContent: 'space-between' }}
+              style={{
+                paddingVertical: 8,
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+              }}
             >
-              <Text style={{ color: audioDevice === device.id ? colors.primary : colors.text }}>{device.name}</Text>
-              {audioDevice === device.id && <Text style={{ color: colors.primary }}>●</Text>}
+              <Text
+                style={{
+                  color:
+                    audioDevice === device.id ? colors.primary : colors.text,
+                }}
+              >
+                {device.name}
+              </Text>
+              {audioDevice === device.id && (
+                <Text style={{ color: colors.primary }}>●</Text>
+              )}
             </Pressable>
           ))}
         </View>
@@ -491,10 +643,12 @@ function AudioSettingsScreen() {
         <View style={styles.textWrap}>
           <Text style={styles.settingTitle}>Data Saver</Text>
           <Text style={styles.settingSubtitle}>
-            Use Low while streaming on cellular or metered connections. Keeps your selected Low bitrate; defaults to 96 kbps.
+            Use Low while streaming on cellular or metered connections. Keeps
+            your selected Low bitrate; defaults to 96 kbps.
           </Text>
         </View>
         <Switch
+          accessibilityLabel="Data Saver"
           value={dataSaverEnabled}
           onValueChange={value => updateSettings({ dataSaverEnabled: value })}
         />
@@ -512,23 +666,32 @@ function AudioSettingsScreen() {
           {refreshing ? (
             <ActivityIndicator size="small" color={colors.primary} />
           ) : (
-            <RefreshCw size={18} color={hasCredentials ? colors.text : colors.textMuted} />
+            <RefreshCw
+              size={18}
+              color={hasCredentials ? colors.text : colors.textMuted}
+            />
           )}
         </Pressable>
       </View>
       <Text style={styles.sectionDescription}>
-        Streaming quality is limited to formats reported by your server. Original playback is always available.
+        Streaming quality is limited to formats reported by your server.
+        Original playback is always available.
       </Text>
 
       {transcoding.status === 'checking' && (
         <View style={styles.statusRow}>
           <ActivityIndicator size="small" color={colors.primary} />
-          <Text style={styles.statusText}>Checking server transcoding profiles…</Text>
+          <Text style={styles.statusText}>
+            Checking server transcoding profiles…
+          </Text>
         </View>
       )}
       {transcoding.status === 'none' && (
         <View style={styles.statusRow}>
-          <Text style={styles.statusText}>No compatible transcoding profiles were found. Original playback is still available.</Text>
+          <Text style={styles.statusText}>
+            No compatible transcoding profiles were found. Original playback is
+            still available.
+          </Text>
         </View>
       )}
       {transcoding.status === 'unavailable' && (
@@ -537,8 +700,8 @@ function AudioSettingsScreen() {
             {transcoding.reason === 'unsupported'
               ? 'This server does not advertise OpenSubsonic transcoding support. Original playback is still available.'
               : hasCredentials
-                ? 'Transcoding discovery is unavailable right now. You can retry, or keep using Original.'
-                : 'Connect to a Subsonic server to discover its available audio profiles.'}
+              ? 'Transcoding discovery is unavailable right now. You can retry, or keep using Original.'
+              : 'Connect to a Subsonic server to discover its available audio profiles.'}
           </Text>
         </View>
       )}
@@ -550,7 +713,10 @@ function AudioSettingsScreen() {
           'Source as stored; may be lossy.',
           {
             recommended: true,
-            divider: Boolean(lowProfile || profiles.some(profile => profile.format === 'flac16')),
+            divider: Boolean(
+              lowProfile ||
+                profiles.some(profile => profile.format === 'flac16'),
+            ),
             selectedBackground: '#FFD166',
             selectedForeground: '#171717',
           },
@@ -562,86 +728,93 @@ function AudioSettingsScreen() {
             'Lossless',
             'Stereo 16-bit, 44.1 kHz FLAC.',
             {
-              server: profiles.find(profile => profile.format === 'flac16')!.serverDefault,
+              server: profiles.find(profile => profile.format === 'flac16')!
+                .serverDefault,
               divider: Boolean(lowProfile),
               selectedBackground: '#7DD3FC',
               selectedForeground: '#101820',
             },
           )}
 
-        {lowProfile && (() => {
-          const selected = selectedProfileId === lowProfile.id;
-          const selectedBackground = resolvedTheme === 'dark' ? '#FFFFFF' : '#000000';
-          const selectedForeground = resolvedTheme === 'dark' ? '#111111' : '#FFFFFF';
-          return (
-            <View
-              style={[
-                styles.qualityOption,
-                selected && { backgroundColor: selectedBackground },
-              ]}
-            >
-              <Pressable
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                onPress={() => selectProfile(lowProfile.id)}
-                style={styles.lowMainButton}
+        {lowProfile &&
+          (() => {
+            const selected = selectedProfileId === lowProfile.id;
+            const selectedBackground =
+              resolvedTheme === 'dark' ? '#FFFFFF' : '#000000';
+            const selectedForeground =
+              resolvedTheme === 'dark' ? '#111111' : '#FFFFFF';
+            return (
+              <View
+                style={[
+                  styles.qualityOption,
+                  selected && { backgroundColor: selectedBackground },
+                ]}
               >
-                <View style={styles.qualityCopy}>
-                  <View style={styles.qualityTitleRow}>
-                    <Text
-                      style={[
-                        styles.qualityTitle,
-                        selected && { color: selectedForeground },
-                      ]}
-                    >
-                      Low
-                    </Text>
-                    {lowProfile.serverDefault && (
-                      <View
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  onPress={() => selectProfile(lowProfile.id)}
+                  style={styles.lowMainButton}
+                >
+                  <View style={styles.qualityCopy}>
+                    <View style={styles.qualityTitleRow}>
+                      <Text
                         style={[
-                          styles.badge,
-                          selected && { backgroundColor: selectedForeground },
+                          styles.qualityTitle,
+                          selected && { color: selectedForeground },
                         ]}
                       >
-                        <Text
+                        Low
+                      </Text>
+                      {lowProfile.serverDefault && (
+                        <View
                           style={[
-                            styles.badgeText,
-                            selected && { color: selectedBackground },
+                            styles.badge,
+                            selected && { backgroundColor: selectedForeground },
                           ]}
                         >
-                          Server
-                        </Text>
-                      </View>
-                    )}
+                          <Text
+                            style={[
+                              styles.badgeText,
+                              selected && { color: selectedBackground },
+                            ]}
+                          >
+                            Server
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text
+                      style={[
+                        styles.qualityDescription,
+                        selected && {
+                          color: selectedForeground,
+                          opacity: 0.78,
+                        },
+                      ]}
+                    >
+                      {formatLabel(lowProfile.format).toUpperCase()} ·{' '}
+                      {lowProfile.rateKbps
+                        ? `${lowProfile.rateKbps} kbps`
+                        : 'Server bitrate'}
+                    </Text>
                   </View>
-                  <Text
-                    style={[
-                      styles.qualityDescription,
-                      selected && {
-                        color: selectedForeground,
-                        opacity: 0.78,
-                      },
-                    ]}
-                  >
-                    {formatLabel(lowProfile.format).toUpperCase()} · {lowProfile.rateKbps ? `${lowProfile.rateKbps} kbps` : 'Server bitrate'}
-                  </Text>
-                </View>
-                {selected && <Check size={19} color={selectedForeground} />}
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Choose Low bitrate"
-                onPress={openLowBitrateFlyout}
-                style={styles.lowMenuButton}
-              >
-                <ChevronDown
-                  size={18}
-                  color={selected ? selectedForeground : colors.text}
-                />
-              </Pressable>
-            </View>
-          );
-        })()}
+                  {selected && <Check size={19} color={selectedForeground} />}
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Choose Low bitrate"
+                  onPress={openLowBitrateFlyout}
+                  style={styles.lowMenuButton}
+                >
+                  <ChevronDown
+                    size={18}
+                    color={selected ? selectedForeground : colors.text}
+                  />
+                </Pressable>
+              </View>
+            );
+          })()}
       </View>
     </ScrollView>
   );

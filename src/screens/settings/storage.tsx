@@ -24,7 +24,8 @@ import {
 } from '../../services/storage-service';
 import { useOfflineDownloadStore } from '../../stores/offline-downloads-store';
 import { downloadManager } from '../../services/download-manager';
-import { Switch } from 'react-native-paper';
+import { Switch } from '../../components/switch';
+import { getFontFamily } from '../../utils/fonts';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error
@@ -233,20 +234,24 @@ export default function StorageSettingsScreen() {
           backgroundColor: colors.background,
         },
         headerRow: {
-          alignItems: 'flex-start',
+          alignItems: 'center',
+          flexDirection: 'row',
           gap: 8,
           marginBottom: 16,
           marginHorizontal: 16,
         },
         backButton: {
-          padding: 8,
+          padding: 10,
           borderRadius: 64,
           marginRight: 8,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
+          borderColor: colors.line,
           borderWidth: 1,
         },
-        title: { fontSize: 32, fontWeight: '100', color: colors.text },
+        title: {
+          fontSize: 32,
+          color: colors.text,
+          fontFamily: getFontFamily(700, 'normal', 'instrumentSans'),
+        },
         content: {
           paddingBottom: insets.bottom + 140,
           gap: 16,
@@ -283,14 +288,12 @@ export default function StorageSettingsScreen() {
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
           onPress={() => navigation.goBack()}
           style={styles.backButton}
         >
-          <ChevronLeft size={24} color={colors.text} />
+          <ChevronLeft size={18} color={colors.text} />
         </Pressable>
-        <Text style={styles.title}>Storage</Text>
+        <Text style={styles.title}>storage</Text>
       </View>
       <ScrollView
         contentContainerStyle={styles.content}
@@ -323,6 +326,7 @@ export default function StorageSettingsScreen() {
             </Text>
           </View>
           <Switch
+            accessibilityLabel="Download over cellular"
             value={cellularAllowed}
             onValueChange={setCellularAllowed}
           />

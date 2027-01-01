@@ -1,0 +1,38 @@
+<!doctype html><html><head><meta charset="utf-8"><script src="gsap.min.js"></script><style>
+@font-face{font-family:U;src:url(Unbounded-Bold.ttf)}@font-face{font-family:I;src:url(InstrumentSans-Bold.ttf)}@font-face{font-family:J;src:url(JetBrainsMono-Medium.ttf)}
+*{box-sizing:border-box}body{margin:0;background:#111110;color:#fff4dc;font:48px I}main{width:1080px;height:1920px;position:relative;overflow:hidden;background:radial-gradient(ellipse at 42% 52%,#47231d,transparent 65%),#121110}
+section{position:absolute;inset:0;text-align:center}header{position:absolute;top:184px;width:100%;text-align:center;z-index:5}header img{width:270px}
+h1{font:94px/1.05 U;letter-spacing:-5px;margin:320px 0 0}em{color:#ff603d;font-style:normal}
+#hook h1{font-size:136px;margin-top:370px;letter-spacing:-8px}
+#disc{position:absolute;width:700px;height:700px;left:178px;top:674px;border-radius:50%;background:radial-gradient(circle,#111 1%,#f8e6be 1.2% 5%,#ff5532 5% 21%,#151515 21.3% 23%,transparent 23.2%),repeating-radial-gradient(circle,#0006 0 2px,transparent 3px 6px),conic-gradient(#101010,#555 12%,#111 22%,#080808 40%,#555 63%,#151515 74%,#050505);box-shadow:0 12px 60px #0009,inset 0 0 0 5px #333}
+#disc:after{content:"01";font:36px J;position:absolute;top:284px;left:327px}
+#sleeve{width:648px;position:absolute;top:738px;left:192px;transform:rotate(-9deg);box-shadow:0 32px 68px #0009}
+#panel{position:absolute;top:608px;left:115px;width:850px;padding:48px;background:#222120;border-radius:60px;text-align:left;box-shadow:0 28px 55px #0006}
+.flex,.row{display:flex;align-items:center;gap:32px}.flex img{width:246px;border-radius:18px}small{display:block;font:36px I;color:#c1bdb7;margin-top:8px}b{font:58px I}.mono{font:31px J;letter-spacing:3px;color:#ff8565;margin-bottom:16px}
+#button{position:relative;background:#fff2db;color:#161513;border-radius:90px;text-align:center;line-height:100px;margin:40px 0 22px;overflow:hidden;font-size:40px}#fill{position:absolute;inset:0;background:#ff704b;transform-origin:left}#label{position:relative}.row{height:111px;border-bottom:1px solid #ffffff20;font-size:41px}.row span{font:30px J;color:#b5aea5}.row span:last-child{margin-left:auto}
+#play h1{margin-top:305px;font-size:86px}#player{width:710px;margin:74px auto;text-align:left}#player img{width:710px;border-radius:34px;margin-bottom:32px}#bar{height:10px;background:#ffffff40;border-radius:8px;margin:30px 0 10px}#bar div{width:34%;height:100%;background:#ff714a;border-radius:8px}#time{font:31px J;color:#ccc}#time span{float:right}#controls{display:block;margin:10px auto}
+#end{background:#ff5b36;color:#141310;padding-top:545px}#end img{filter:brightness(0);display:block;margin:auto}#end p{font:55px/1.14 I;letter-spacing:-1px;margin-top:80px}
+</style></head><body><main data-composition-id="sonder" data-width="1080" data-height="1920" data-start="0" data-duration="17.47">
+<audio id="sound" src="mix.wav" data-start="0" data-duration="17.47" data-track-index="1"></audio>
+<header><img src="sonder-wordmark-dark.svg"></header>
+<section id="hook"><h1>No signal<em>?</em></h1><div id="disc"></div><img id="sleeve" src="album.svg"></section>
+<section id="library"><h1 id="stream">Stream from<br><em>your server.</em></h1><h1 id="save">Save an<br><em>album.</em></h1>
+<div id="panel"><div class="flex"><img src="album.svg"><div><div class="mono">ALBUM</div><b>Solar Drift</b><small>Mira Vale</small></div></div>
+<div id="button"><div id="fill"></div><div id="label">↓ &nbsp; Download</div></div>
+<div class="row"><span>01</span>First Light<span>3:28</span></div><div class="row"><span>02</span>Solar Drift<span>4:12</span></div><div class="row"><span>03</span>Afterglow<span>3:54</span></div><div class="row"><span>04</span>Night Ferry<span>5:08</span></div></div></section>
+<section id="play"><h1>Play it <em>offline.</em></h1><div id="player"><img src="album.svg"><b>First Light</b><small>Mira Vale</small><div id="bar"><div></div></div><div id="time"><span>3:28</span><i style="font-style:normal">1:10</i></div>
+<svg id="controls" width="510" height="136" viewBox="0 0 510 136" fill="#fff4dc"><path d="M45 40h10v56H45zM55 68l44-28v56zM465 40h-10v56h10zM455 68l-44-28v56z"/><circle cx="255" cy="68" r="67"/><path fill="#141414" d="M232 43h16v50h-16zM262 43h16v50h-16z"/></svg></div></section>
+<section id="end"><img width="310" src="sonder-logo-dark.svg"><img width="780" style="margin-top:64px" src="sonder-wordmark-dark.svg"><p>Your music, from your server<br>and your device.</p></section>
+</main><script>
+const t=gsap.timeline({paused:true});window.__timelines={sonder:t};
+t.fromTo('#disc',{x:0},{x:160,duration:.85,ease:'power3.out'},.07).to('#disc',{rotation:230,duration:3,ease:'none'},0).to('#sleeve',{x:-98,rotation:-5,duration:.85,ease:'power3.out'},.07)
+.to('#hook',{y:-1300,opacity:0,duration:.29,ease:'power3.in'},2.72)
+.set('#hook',{visibility:'hidden'},3.01)
+.from('#stream',{y:90,opacity:0,duration:.34},2.90).from('#panel',{y:1400,duration:.58,ease:'power4.out'},2.92).from('.row',{opacity:0,x:60,stagger:.09,duration:.3},3.45)
+.set('#stream',{display:'none'},6.28).set('#save',{display:'none'},0).set('#save',{display:'block'},6.28).from('#save',{opacity:0,y:50,duration:.27},6.28)
+.to('#button',{scale:.95,duration:.11,yoyo:true,repeat:1},6.73).from('#fill',{scaleX:0,duration:1.4,ease:'power1.inOut'},6.82).set('#label',{textContent:'Downloading…'},6.82).set('#label',{textContent:'✓   Downloaded'},8.22)
+.to('#library',{opacity:0,scale:.92,duration:.22},9.61)
+.from('#play',{opacity:0,duration:.24},9.83).from('#player',{y:145,scale:.9,duration:.45,ease:'power3.out'},9.83).to('#bar div',{width:'36%',duration:4.37,ease:'none'},9.83)
+.from('#end',{y:1920,duration:.45,ease:'power4.inOut'},13.99).set('#play',{visibility:'hidden'},14.44).set('header',{visibility:'hidden'},14.26).from('#end img,#end p',{scale:.88,opacity:0,duration:.36,stagger:.12},14.22).to('#end img:first-child',{scale:1.05,duration:2.5},14.96);
+for(let j=1;j<=4;j++)t.set('#time i',{textContent:'1:1'+j},9.83+j)
+</script></body></html>

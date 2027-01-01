@@ -19,3 +19,12 @@ buildscript {
 }
 
 apply plugin: "com.facebook.react.rootproject"
+
+// Use the same PCM-enabled KotlinAudio for Track Player and the RN bridge.
+subprojects {
+    configurations.configureEach {
+        resolutionStrategy.dependencySubstitution {
+            substitute module('com.github.doublesymmetry:kotlinaudio:v2.1.0') using project(':sonderAudio')
+        }
+    }
+}

@@ -143,15 +143,16 @@ export default function ChangelogScreen() {
           paddingBottom: 12,
         },
         closeButton: {
-          padding: 8,
-          borderRadius: 64,
           position: 'absolute',
           top: insets.top + 8,
           left: 16,
           zIndex: 1000,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
+          padding: 10,
+          borderRadius: 64,
+          marginRight: 8,
+          borderColor: colors.line,
           borderWidth: 1,
+          backgroundColor: colors.background,
         },
         content: {
           paddingBottom: insets.bottom + 100,
@@ -347,9 +348,9 @@ export default function ChangelogScreen() {
           style={styles.closeButton}
         >
           {isModal ? (
-            <X size={20} color={colors.text} />
+            <X size={18} color={colors.text} />
           ) : (
-            <ChevronLeft size={20} color={colors.text} />
+            <ChevronLeft size={18} color={colors.text} />
           )}
         </Pressable>
       ) : (

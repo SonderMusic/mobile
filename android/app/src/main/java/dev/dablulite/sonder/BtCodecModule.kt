@@ -117,8 +117,20 @@ class BtCodecModule(reactContext: ReactApplicationContext) :
 
     // ── Profile proxy ────────────────────────────────────────────────────────
 
+    private fun BluetoothA2dp.firstConnectedDevice(): BluetoothDevice? {
+        if (!reactApplicationContext.hasBluetoothConnectPermission()) return null
+        return try {
+            connectedDevices.firstOrNull()
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
     @ReactMethod
     fun connect(promise: Promise) {
+        if (!reactApplicationContext.hasBluetoothConnectPermission()) {
+            return promise.reject("NO_PERM", "BLUETOOTH_CONNECT permission not granted")
+        }
         val adapter = adapter ?: run {
             promise.reject("NO_ADAPTER", "No Bluetooth adapter")
             return
@@ -147,7 +159,7 @@ class BtCodecModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun getCurrentCodecInfo(promise: Promise) {
         val proxy = a2dp ?: return promise.reject(ERR_NO_A2DP, "Call connect() first")
-        val device = proxy.connectedDevices.firstOrNull()
+        val device = proxy.firstConnectedDevice()
             ?: return promise.reject(ERR_NO_DEVICE, "No connected A2DP device")
 
         try {
@@ -189,7 +201,7 @@ class BtCodecModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun getCodecCapabilities(promise: Promise) {
         val proxy = a2dp
-        val device = proxy?.connectedDevices?.firstOrNull()
+        val device = proxy?.firstConnectedDevice()
 
         val out = Arguments.createMap().apply {
             putBoolean("connected", device != null)
@@ -255,7 +267,7 @@ class BtCodecModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun applyPreferredParams(sampleRate: Int, bitsPerSample: Int, promise: Promise) {
         val proxy = a2dp ?: return promise.reject(ERR_NO_A2DP, "Call connect() first")
-        val device = proxy.connectedDevices.firstOrNull()
+        val device = proxy.firstConnectedDevice()
             ?: return promise.reject(ERR_NO_DEVICE, "No connected A2DP device")
 
         val srFlag = CodecUtil.hzToSampleRateFlag(sampleRate)

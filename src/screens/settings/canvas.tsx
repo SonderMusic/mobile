@@ -5,10 +5,12 @@ import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, Trash2 } from 'lucide-react-native';
 import { useAppTheme } from '../../contexts/theme-context';
-import { RadioButton, Switch } from 'react-native-paper';
+import { RadioButton } from 'react-native-paper';
+import { Switch } from '../../components/switch';
 import { useCanvasPreferences } from '../../stores/canvas-store';
 import type { CanvasSource } from '../../services/canvas/types';
 import { clearCanvasCaches } from '../../services/canvas/cache';
+import { getFontFamily } from '../../utils/fonts';
 
 const SOURCE_OPTIONS: Array<{
   value: CanvasSource;
@@ -49,23 +51,23 @@ function CanvasSettingsScreen() {
           backgroundColor: colors.background,
         },
         headerRow: {
-          alignItems: 'flex-start',
+          alignItems: 'center',
+          flexDirection: 'row',
           gap: 8,
           marginBottom: 16,
           marginHorizontal: 16,
         },
         backButton: {
-          padding: 8,
+          padding: 10,
           borderRadius: 64,
           marginRight: 8,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
+          borderColor: colors.line,
           borderWidth: 1,
         },
         title: {
           fontSize: 32,
-          fontWeight: '100',
           color: colors.text,
+          fontFamily: getFontFamily(700, 'normal', 'instrumentSans'),
         },
         settingRow: {
           flexDirection: 'row',
@@ -149,9 +151,9 @@ function CanvasSettingsScreen() {
           onPress={() => navigation.goBack()}
           style={styles.backButton}
         >
-          <ChevronLeft size={24} color={colors.text} />
+          <ChevronLeft size={18} color={colors.text} />
         </Pressable>
-        <Text style={styles.title}>Canvas</Text>
+        <Text style={styles.title}>canvas</Text>
       </View>
 
       <Pressable
@@ -165,7 +167,11 @@ function CanvasSettingsScreen() {
             Play looping artwork from Apple Music or Tidal on Now Playing
           </Text>
         </View>
-        <Switch value={enabled} onValueChange={setEnabled} />
+        <Switch
+          accessibilityLabel="Animated artwork"
+          value={enabled}
+          onValueChange={setEnabled}
+        />
       </Pressable>
 
       <Text style={styles.groupTitle}>Source</Text>

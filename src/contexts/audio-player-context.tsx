@@ -16,7 +16,7 @@ import {
   type CastState,
 } from '@dablulite/rn-audio-stream';
 import TrackPlayer from 'react-native-track-player';
-import { AppState, DeviceEventEmitter } from 'react-native';
+import { Alert, AppState, DeviceEventEmitter } from 'react-native';
 import RNFS from 'react-native-fs';
 import NetInfo from '@react-native-community/netinfo';
 import { useOfflineDownloadStore } from '../stores/offline-downloads-store';
@@ -36,6 +36,12 @@ import {
 } from '../utils/lyrics';
 import { BtCodec, getSongCodecParams } from '../utils/btCodec';
 import { SystemUi, BLUETOOTH_PERMISSION_GRANTED_EVENT } from '../utils/systemUi';
+import {
+  enhancementOptions,
+  readEnhancementSettings,
+  saveEnhancementSettings,
+  type EnhancementSettings,
+} from '../utils/audioEnhancement';
 import { UsbAudio, getSongUsbParams } from '../utils/usbAudio';
 import {
   generateAutoplayQueue,
@@ -50,13 +56,12 @@ interface AudioDevice {
   name: string;
 }
 
-interface AudioPlayerState {
+interface AudioPlayerState extends EnhancementSettings {
   repeat: RepeatMode;
   volume: number;
   shuffle: boolean;
   gaplessEnabled: boolean;
   exclusiveEnabled: boolean;
-  bitPerfectEnabled: boolean;
   autoplayEnabled: boolean;
   dataSaverEnabled: boolean;
   audioDevice: string | null;
@@ -72,7 +77,7 @@ type StationPlayHistoryItem =
       type: 'intermission';
     };
 
-interface AudioPlayerContextType {
+interface AudioPlayerContextType extends EnhancementSettings {
   // State
   isPlaying: boolean;
   currentStation: Station | null;
@@ -95,7 +100,6 @@ interface AudioPlayerContextType {
   // Settings
   gaplessEnabled: boolean;
   exclusiveEnabled: boolean;
-  bitPerfectEnabled: boolean;
   autoplayEnabled: boolean;
   dataSaverEnabled: boolean;
   audioDevice: string | null;
@@ -149,7 +153,6 @@ const CURRENT_SONG_ID_STORAGE_KEY = 'audio-player-current-song-id';
 const IS_PLAYING_STORAGE_KEY = 'audio-player-is-playing';
 const GAPLESS_STORAGE_KEY = 'audio-player-gapless';
 const EXCLUSIVE_STORAGE_KEY = 'audio-player-exclusive';
-const BIT_PERFECT_STORAGE_KEY = 'audio-player-bit-perfect';
 const AUDIO_DEVICE_STORAGE_KEY = 'audio-player-device';
 const AUTOPLAY_STORAGE_KEY = 'audio-player-autoplay';
 const DATA_SAVER_STORAGE_KEY = 'audio-player-data-saver';
@@ -221,7 +224,8 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
   // Settings
   const [gaplessEnabled, setGaplessEnabled] = useState(DEFAULT_PLAYER_GAPLESS);
   const [exclusiveEnabled, setExclusiveEnabled] = useState(false);
-  const [bitPerfectEnabled, setBitPerfectEnabled] = useState(false);
+  const [enhancement, setEnhancement] = useState(readEnhancementSettings);
+  const enhancementRef = useRef(enhancement);
   const [autoplayEnabled, setAutoplayEnabled] = useState(DEFAULT_PLAYER_AUTOPLAY);
   const [dataSaverEnabled, setDataSaverEnabled] = useState(true);
   const [isMeteredConnection, setIsMeteredConnection] = useState(false);
@@ -325,6 +329,10 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
           return {
             id: song.id,
             url: localUrl,
+            metadata: !offline ? {
+              castUrl: subsonicService.generateStreamUrl(song.id, getPlaybackTranscodingProfile()),
+              castArtwork: song.coverArt ? subsonicService.getCoverArtUrl(song.coverArt) : undefined,
+            } : undefined,
             title: song.title,
             artist: song.artist,
             album: song.album,
@@ -756,11 +764,6 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
       EXCLUSIVE_STORAGE_KEY,
     );
     if (savedExclusive !== null) setExclusiveEnabled(savedExclusive);
-    const savedBitPerfect = getItem<boolean>(
-      STORES.SETTINGS,
-      BIT_PERFECT_STORAGE_KEY,
-    );
-    if (savedBitPerfect !== null) setBitPerfectEnabled(savedBitPerfect);
     const savedAudioDevice = getItem<string>(
       STORES.SETTINGS,
       AUDIO_DEVICE_STORAGE_KEY,
@@ -820,8 +823,10 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
         });
         // Seed initial cast state from player if available
         try {
-          setCastState((player as unknown as { castState: CastState }).castState ?? null);
-          setConnectedCastDevice((player as unknown as { connectedDevice: CastDevice | null }).connectedDevice ?? null);
+          setCastState(player.castState ?? null);
+          setIsCasting(!!player.castEngine?.isCasting);
+          player.castGetDevices?.().then(setCastDevices).catch(() => undefined);
+          setConnectedCastDevice(player.castEngine?.connectedDevice ?? null);
         } catch {}
 
         // Always attach fresh listeners — never guard with an early return.
@@ -925,7 +930,6 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
     if (!isInitialized) return;
     setItem(STORES.SETTINGS, GAPLESS_STORAGE_KEY, gaplessEnabled);
     setItem(STORES.SETTINGS, EXCLUSIVE_STORAGE_KEY, exclusiveEnabled);
-    setItem(STORES.SETTINGS, BIT_PERFECT_STORAGE_KEY, bitPerfectEnabled);
     setItem(STORES.SETTINGS, AUDIO_DEVICE_STORAGE_KEY, audioDevice);
     setItem(STORES.SETTINGS, AUTOPLAY_STORAGE_KEY, autoplayEnabled);
     setItem(STORES.SETTINGS, DATA_SAVER_STORAGE_KEY, dataSaverEnabled);
@@ -933,7 +937,6 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
     audioDevice,
     autoplayEnabled,
     dataSaverEnabled,
-    bitPerfectEnabled,
     exclusiveEnabled,
     gaplessEnabled,
     isInitialized,
@@ -1713,8 +1716,28 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
           if (settings.exclusiveEnabled) { UsbAudio.requestExclusive(settings.audioDevice ? Number(settings.audioDevice) : undefined).catch(()=>undefined) }
           else UsbAudio.releaseExclusive().catch(()=>undefined);
         }
-        if (settings.bitPerfectEnabled !== undefined)
-          setBitPerfectEnabled(settings.bitPerfectEnabled);
+        if (
+          settings.enhancementEnabled !== undefined ||
+          settings.enhancementMode !== undefined ||
+          settings.bitPerfectEnabled !== undefined
+        ) {
+          // Queue mutations can finish before React renders the preceding change.
+          const prev = enhancementRef.current;
+          const next = {
+            enhancementEnabled: settings.enhancementEnabled ?? prev.enhancementEnabled,
+            enhancementMode: settings.enhancementMode ?? prev.enhancementMode,
+            bitPerfectEnabled: settings.bitPerfectEnabled ?? prev.bitPerfectEnabled,
+          };
+          try {
+            await player.setAudioEnhancement(enhancementOptions(next));
+          } catch {
+            Alert.alert('Playback', 'Could not change audio processing. Try again.');
+            return;
+          }
+          enhancementRef.current = next;
+          setEnhancement(next);
+          saveEnhancementSettings(next);
+        }
         if (settings.autoplayEnabled !== undefined)
           setAutoplayEnabled(settings.autoplayEnabled);
         if (settings.dataSaverEnabled !== undefined)
@@ -1825,10 +1848,20 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
   const castStartSession = useCallback(async (deviceId: string) => {
     const p = playerRef.current ?? (await ensurePlayer());
     if (!p) return false;
+    const track = p.state.currentTrack;
+    if (track && !/^https?:\/\//i.test(track.url) && !track.metadata?.castUrl) {
+      throw new Error('This file is only available on your phone. Cast needs a stream the receiver can reach.');
+    }
+    if (p.castEngine?.connectedDevice?.id === deviceId) return true;
+    if (p.isCasting) await p.castEndSession(true);
     return p.castStartSession(deviceId);
   }, [ensurePlayer]);
   const castEndSession = useCallback(async (stopCasting = false) => {
-    await playerRef.current?.castEndSession(stopCasting);
+    const player = playerRef.current;
+    if (!player) return;
+    const resumeLocal = stopCasting && player.isCasting && player.state.playbackState === 'playing';
+    await player.castEndSession(stopCasting);
+    if (resumeLocal && !player.isCasting) await player.play();
   }, []);
 
   // ── Context value ──────────────────────────────────────────────────────────
@@ -1854,7 +1887,7 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
         retryCurrentTrackOriginal,
         gaplessEnabled,
         exclusiveEnabled,
-        bitPerfectEnabled,
+        ...enhancement,
         autoplayEnabled,
         dataSaverEnabled,
         audioDevice,
@@ -1892,7 +1925,7 @@ const useAudioPlayerProvider: React.FC<AudioPlayerProviderProps> = ({
       isSeekable, isLoading, error, transcodingError, transcodingRetryAvailable,
       retryCurrentTrackOriginal,
       gaplessEnabled, exclusiveEnabled,
-      bitPerfectEnabled, autoplayEnabled, dataSaverEnabled, audioDevice, play, playSong, shufflePlay,
+      enhancement, autoplayEnabled, dataSaverEnabled, audioDevice, play, playSong, shufflePlay,
       playFromQueue, resume, pause, stop, seek, updateSettings, getAudioDevices,
       refreshDevices, onSongEnded, onDevicesChanged, addToQueue, queueNext,
       clearQueue, removeFromQueue, toggleShuffle, setRepeat, playNext, playPrevious,

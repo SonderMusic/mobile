@@ -7,8 +7,11 @@ import { ChevronLeft, ChevronDown, MapPin } from 'lucide-react-native'
 import { useAppTheme } from '../../contexts/theme-context'
 import { useSubsonic } from '../../contexts/subsonic-context'
 import { useAppSetup } from '../../contexts/app-setup-context'
-import { Menu, List, Switch } from 'react-native-paper'
+import { Menu, List } from 'react-native-paper'
+import { Switch } from '../../components/switch'
 import { COUNTRIES } from '../../utils/countries'
+import { getFontFamily } from '../../utils/fonts';
+import TouchableScale from '../../components/touchable-scale';
 
 function LibrarySettingsScreen() {
   const navigation = useNavigation()
@@ -38,18 +41,17 @@ function LibrarySettingsScreen() {
           marginHorizontal: 16,
         },
         backButton: {
-          padding: 8,
+          padding: 10,
           borderRadius: 64,
           marginRight: 8,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
+          borderColor: colors.line,
           borderWidth: 1,
         },
         title: {
-          fontSize: 32,
-          fontWeight: '100',
-          color: colors.text,
-        },
+                  fontSize: 32,
+                  color: colors.text,
+                  fontFamily: getFontFamily(700, 'normal', 'instrumentSans'),
+                },
         settingRow: {
           flexDirection: 'row',
           alignItems: 'center',
@@ -102,12 +104,23 @@ function LibrarySettingsScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.headerRow}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
-          <ChevronLeft size={24} color={colors.text} />
-        </Pressable>
-        <Text style={styles.title}>Library</Text>
-      </View>
+      <View
+              style={{
+                alignItems: 'center',
+                flexDirection: 'row',
+                gap: 8,
+                marginBottom: 16,
+                marginHorizontal: 16,
+              }}
+            >
+              <TouchableScale
+                onPress={() => navigation.goBack()}
+                style={styles.backButton}
+              >
+                <ChevronLeft size={18} color={colors.text} />
+              </TouchableScale>
+              <Text style={styles.title}>library</Text>
+            </View>
 
       <Pressable onPress={() => {
           setSubsonicEnabled(!subsonicEnabled)
@@ -118,6 +131,7 @@ function LibrarySettingsScreen() {
           <Text style={styles.settingSubtitle}>Use Subsonic as a source in your library screens</Text>
         </View>
         <Switch
+          accessibilityLabel="Enable Subsonic"
           value={subsonicEnabled}
           onValueChange={setSubsonicEnabled}
         />

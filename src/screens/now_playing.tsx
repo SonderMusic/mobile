@@ -14,6 +14,7 @@ import {
   FlatList,
   GestureResponderEvent,
   Image,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -25,6 +26,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Bluetooth,
+  AudioLines,
+  SlidersHorizontal,
+  ChevronRight,
   Cast,
   ChevronDown,
   Disc3,
@@ -55,6 +59,7 @@ import subsonicService from '../utils/subsonic';
 import { useLibrary } from '../contexts/library-context';
 import {
   GestureDetector,
+  GestureHandlerRootView,
   useNativeGesture,
   usePanGesture,
 } from 'react-native-gesture-handler';
@@ -83,8 +88,9 @@ import { Station } from 'radio-browser-api';
 import { useCurations } from '../contexts/curations-context';
 import { useCarHomeSlots } from '../contexts/carhome-slots-context';
 import { BtCodec } from '../utils/btCodec';
-import { SystemUi } from '../utils/systemUi';
-import { useBluetoothOutput } from '../hooks/useBluetoothOutput';
+import { useAudioOutputs } from '../hooks/useAudioOutputs';
+import Headphones from 'lucide-react-native/icons/headphones';
+import Usb from 'lucide-react-native/icons/usb';
 import { formatArtists, formatAudioQuality } from '../utils/format';
 import Text from '../components/text';
 import TouchableScale from '../components/touchable-scale';
@@ -714,16 +720,27 @@ function QueueScreen({
   );
 }
 
-function CastScreen({
-  styles,
-  isVisible,
-  coverUrl,
-  scrollGesture,
+function outputIcon(kind?: string) {
+  switch (kind) {
+    case 'bluetooth':
+      return Bluetooth;
+    case 'usb':
+      return Usb;
+    case 'wired':
+      return Headphones;
+    case 'hdmi':
+      return Monitor;
+    default:
+      return Smartphone;
+  }
+}
+
+function DevicesSheet({
+  outputs,
+  onClose,
 }: {
-  styles: { [style: string]: { [key: string]: any } };
-  isVisible: boolean;
-  coverUrl: string | null;
-  scrollGesture: AnyGesture;
+  onClose: () => void;
+  outputs: ReturnType<typeof useAudioOutputs>;
 }) {
   const local = useAudioPlayer();
   const remote = useRemote(s => s.session);
@@ -741,373 +758,430 @@ function CastScreen({
     : local.connectedCastDevice;
   const {
     enabled: btEnabled,
-    devices: phoneDevices,
     hasPermission: btHasPermission,
-    activeDevice: activeBtDevice,
     refresh: refreshBluetooth,
     requestPermission: requestBtPermission,
-  } = useBluetoothOutput();
-  const btDevices = remote ? [] : phoneDevices;
+  } = outputs.bluetooth;
+  const CurrentIcon = outputIcon(outputs.current?.kind);
+  const { refresh: refreshOutputs } = outputs;
   const [loadingId, setLoadingId] = useState<string | null>(null);
-  const [connectingBt, setConnectingBt] = useState<string | null>(null);
-  const {
-    theme: { colors },
-  } = useAppTheme();
 
-  // One refresh button covers every output device in the list (Cast + Bluetooth).
+  const insets = useSafeAreaInsets();
+  const height = useSharedValue(1);
+  const offset = useSharedValue(1);
+  useEffect(() => {
+    offset.value = withTiming(0, {
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [offset]);
+  const dismiss = useCallback(() => {
+    offset.value = withTiming(
+      1,
+      { duration: 200, easing: Easing.in(Easing.cubic) },
+      finished => {
+        if (finished) scheduleOnRN(onClose);
+      },
+    );
+  }, [offset, onClose]);
+  const dragStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: offset.value * height.value }],
+  }));
+  const scrimStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, 1 - offset.value),
+  }));
+  const drag = usePanGesture({
+    activeOffsetY: 8,
+    onUpdate(event) {
+      offset.value = Math.max(0, event.translationY / height.value);
+    },
+    onDeactivate(event) {
+      if (offset.value * height.value > 80 || event.velocityY > 800) {
+        scheduleOnRN(dismiss);
+      } else {
+        offset.value = withSpring(0, { overshootClamping: true });
+      }
+    },
+  });
+
   const refreshAll = useCallback(() => {
     refreshDevices();
     refreshBluetooth();
-  }, [refreshDevices, refreshBluetooth]);
+    refreshOutputs();
+  }, [refreshDevices, refreshBluetooth, refreshOutputs]);
 
-  const connectBtDevice = useCallback(
-    async (address: string) => {
-      if (connectingBt) return;
-      setConnectingBt(address);
-      try {
-        const res = await SystemUi.connectBluetoothDevice(address);
-        if (!res?.connected && !res?.openedSettings) {
-          Alert.alert('Bluetooth', 'Could not connect to this device.');
-        }
-      } catch (e) {
-        if ((e as { code?: string })?.code === 'NO_PERM') {
-          // Permission was revoked/denied — route into the grant flow instead of a dead-end alert.
-          requestBtPermission();
-        } else {
-          Alert.alert('Bluetooth', e instanceof Error ? e.message : String(e));
-        }
-      } finally {
-        setConnectingBt(null);
-        refreshBluetooth();
-      }
-    },
-    [connectingBt, refreshBluetooth, requestBtPermission],
+  const isLocal = !remote;
+  useEffect(() => {
+    if (isLocal) {
+      refreshOutputs();
+      refreshBluetooth();
+    }
+  }, [isLocal, refreshOutputs, refreshBluetooth]);
+
+  const ActiveIcon = remote ? Monitor : isCasting ? Cast : CurrentIcon;
+  const activeName = remote
+    ? remote.state.device || remote.desktop.name
+    : isCasting
+    ? connectedCastDevice?.name || 'Google Cast'
+    : outputs.current?.name ??
+      (outputs.routes.length ? 'System audio' : 'This phone');
+  const alternatives = outputs.routes.filter(
+    route => isCasting || route.id !== outputs.current?.id,
   );
-
-  const playingFrom = remote
-    ? {
-        icon: <Monitor size={32} color="#FFFFFF" />,
-        label: remote.desktop.name,
-        detail: remote.desktop.name + ' · ' + remote.state.device,
-      }
-    : isCasting && connectedCastDevice
-    ? {
-        icon: <Cast size={32} color="#FFFFFF" />,
-        label: 'Google Cast',
-        detail: connectedCastDevice.name as string | null,
-      }
-    : activeBtDevice
-    ? {
-        icon: <Bluetooth size={32} color="#FFFFFF" />,
-        label: 'Bluetooth',
-        detail: activeBtDevice.name,
-      }
-    : {
-        icon: <Smartphone size={32} color="#FFFFFF" />,
-        label: 'This phone',
-        detail: null as string | null,
-      };
-
-  const castStatusText =
-    castState === 'no_devices_available'
-      ? 'No Cast devices found'
-      : 'Searching for Cast devices...';
+  const targets = castDevices.filter(
+    device => device.id !== connectedCastDevice?.id,
+  );
   const btPermissionNeeded =
     !remote &&
     Platform.OS === 'android' &&
     Number(Platform.Version) >= 31 &&
     !btHasPermission;
-  const btStatusText = !btEnabled
-    ? 'Bluetooth is off — turn it on in system settings'
-    : 'No paired Bluetooth devices';
-  const hasDevices = castDevices.length > 0 || btDevices.length > 0;
-  // When permission is missing the grant row below explains the empty Bluetooth
-  // side on its own — don't double up with a status line.
-  const emptyStateLines = remote
-    ? 'No outputs available'
-    : [castStatusText, btPermissionNeeded ? null : btStatusText]
-        .filter(Boolean)
-        .join('\n');
-
   return (
-    <Animated.View
-      style={[
-        styles.lyricsScreen,
-        isVisible && styles.lyricsScreenOpen,
-        {
-          transitionProperty: ['opacity', 'transform'],
-          transitionDuration: '200ms',
-          transitionTimingFunction: 'ease-in-out',
-        },
-      ]}
+    <Modal
+      transparent
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={dismiss}
     >
-      <BlurredArtworkBackground uri={coverUrl} />
-      <View pointerEvents="none" style={styles.backgroundOverlaySecondary} />
-      <View
-        style={{
-          backgroundColor: colors.secondLayerThin,
-          borderWidth: 1,
-          borderColor: colors.subtle,
-          borderRadius: 16,
-          padding: 20,
-          gap: 6,
-          marginHorizontal: 16,
-        }}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: '#b3b3b3', fontSize: 16 }}>Playing From</Text>
-            <Text style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '500' }}>
-              {playingFrom.detail || playingFrom.label}
-            </Text>
-          </View>
-          {playingFrom.icon}
-        </View>
-      </View>
-      <GestureDetector gesture={scrollGesture}>
-        <ScrollView
-          style={{ flex: 1, paddingHorizontal: 8 }}
-          contentContainerStyle={{}}
+      <GestureHandlerRootView style={{ flex: 1, justifyContent: 'flex-end' }}>
+        <Animated.View style={[StyleSheet.absoluteFill, scrimStyle]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close devices"
+            onPress={dismiss}
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: 'rgba(0,0,0,0.42)' },
+            ]}
+          />
+        </Animated.View>
+        <Animated.View
+          onLayout={event => {
+            height.value = Math.max(1, event.nativeEvent.layout.height);
+          }}
+          style={[
+            sheet.panel,
+            { paddingBottom: Math.max(12, insets.bottom), maxHeight: '85%' },
+            dragStyle,
+          ]}
         >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 8,
-              marginTop: 12,
-              marginLeft: 8,
-            }}
-          >
-            <Text
-              style={{
-                color: '#FFFFFF',
-                fontSize: 24,
-                fontWeight: '500',
-                paddingHorizontal: 0,
-                paddingBottom: 8,
-              }}
-            >
-              Devices
-            </Text>
-            {!remote && (
-              <TouchableScale onPress={() => refreshAll()}>
-                <RefreshCw size={20} color="#FFFFFF" />
-              </TouchableScale>
-            )}
-          </View>
-          {remote && !remote.desktop.guest && (
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 24,
-                padding: 12,
-              }}
-            >
-              <Pressable
-                hitSlop={10}
-                accessibilityLabel={remote.state.muted ? 'Unmute' : 'Mute'}
-                onPress={() =>
-                  sendRemote(remote.state.muted ? 'unmute' : 'mute')
-                }
-              >
-                {remote.state.muted ? (
-                  <VolumeX color="white" />
-                ) : (
-                  <Volume2 color="white" />
+          <GestureDetector gesture={drag}>
+            <View collapsable={false}>
+              <View style={sheet.handle} />
+              <View style={sheet.heading}>
+                <Text accessibilityRole="header" style={sheet.title}>
+                  Switch device
+                </Text>
+                {!remote && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Refresh devices"
+                    style={sheet.control}
+                    onPress={refreshAll}
+                  >
+                    <RefreshCw size={20} color="#fff" />
+                  </Pressable>
                 )}
-              </Pressable>
-              <Pressable
-                hitSlop={10}
-                accessibilityLabel="Volume down"
-                onPress={() =>
-                  sendRemote('volume=' + Math.max(0, remote.state.volume - 5))
-                }
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Close devices"
+                  style={sheet.control}
+                  onPress={dismiss}
+                >
+                  <ChevronDown size={24} color="#fff" />
+                </Pressable>
+              </View>
+              <View
+                accessible
+                accessibilityState={{ selected: true }}
+                style={sheet.active}
               >
-                <Minus color="white" />
-              </Pressable>
-              <Text style={{ color: 'white' }}>{remote.state.volume}%</Text>
-              <Pressable
-                hitSlop={10}
-                accessibilityLabel="Volume up"
-                onPress={() =>
-                  sendRemote('volume=' + Math.min(100, remote.state.volume + 5))
-                }
-              >
-                <Plus color="white" />
-              </Pressable>
+                <ActiveIcon size={24} color="#fff" />
+                <View style={{ flex: 1 }}>
+                  <Text numberOfLines={2} style={sheet.name}>
+                    {activeName}
+                  </Text>
+                  <Text style={sheet.status}>
+                    Playing here
+                    {remote
+                      ? ' · ' + remote.desktop.name
+                      : isCasting
+                      ? ' · Google Cast'
+                      : outputs.current?.kind === 'bluetooth'
+                      ? ' · Bluetooth'
+                      : ''}
+                  </Text>
+                </View>
+                <AudioLines size={22} color="#77efa7" />
+              </View>
             </View>
-          )}
-          {isCasting && connectedCastDevice && (
-            <View
-              style={{
-                backgroundColor: 'rgba(255,255,255,0.08)',
-                borderRadius: 12,
-                padding: 12,
-                gap: 8,
-              }}
-            >
-              <Text style={{ color: '#FFFFFF', fontSize: 14 }}>
-                Connected to {connectedCastDevice.name}
-              </Text>
-              <Pressable
-                onPress={() => castEndSession()}
+          </GestureDetector>
+          <ScrollView
+            style={{ flexShrink: 1 }}
+            contentContainerStyle={{ paddingVertical: 6 }}
+          >
+            {remote && !remote.desktop.guest && (
+              <View
                 style={{
-                  backgroundColor: '#ef4444',
-                  borderRadius: 8,
-                  paddingVertical: 8,
+                  flexDirection: 'row',
                   alignItems: 'center',
+                  gap: 24,
+                  padding: 12,
                 }}
               >
-                <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>
-                  Disconnect
+                <Pressable
+                  hitSlop={10}
+                  accessibilityLabel={remote.state.muted ? 'Unmute' : 'Mute'}
+                  onPress={() =>
+                    sendRemote(remote.state.muted ? 'unmute' : 'mute')
+                  }
+                >
+                  {remote.state.muted ? (
+                    <VolumeX color="white" />
+                  ) : (
+                    <Volume2 color="white" />
+                  )}
+                </Pressable>
+                <Pressable
+                  hitSlop={10}
+                  accessibilityLabel="Volume down"
+                  onPress={() =>
+                    sendRemote('volume=' + Math.max(0, remote.state.volume - 5))
+                  }
+                >
+                  <Minus color="white" />
+                </Pressable>
+                <Text style={{ color: 'white' }}>{remote.state.volume}%</Text>
+                <Pressable
+                  hitSlop={10}
+                  accessibilityLabel="Volume up"
+                  onPress={() =>
+                    sendRemote(
+                      'volume=' + Math.min(100, remote.state.volume + 5),
+                    )
+                  }
+                >
+                  <Plus color="white" />
+                </Pressable>
+              </View>
+            )}
+            {!remote && castState === 'connecting' && (
+              <ActivityIndicator color="#FFFFFF" />
+            )}
+            {!remote &&
+              alternatives.map(route => {
+                const Icon = outputIcon(route.kind);
+
+                const key = 'output:' + route.id;
+                return (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="button"
+                    disabled={loadingId !== null || castState === 'connecting'}
+                    onPress={async () => {
+                      setLoadingId(key);
+                      try {
+                        const selected = await outputs.select(route, isCasting);
+                        if (selected && isCasting) await castEndSession(true);
+                      } catch (error) {
+                        Alert.alert(
+                          'Could not switch output',
+                          error instanceof Error
+                            ? error.message
+                            : String(error),
+                        );
+                      } finally {
+                        setLoadingId(null);
+                      }
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 12,
+                      padding: 12,
+                    }}
+                  >
+                    <Icon size={20} color="#FFFFFF" />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#FFFFFF', fontSize: 15 }}>
+                        {route.name}
+                      </Text>
+                      <Text
+                        style={{
+                          color: '#b3b3b3',
+                          fontSize: 12,
+                        }}
+                      >
+                        {route.kind === 'speaker'
+                          ? 'Built-in speaker'
+                          : route.name === route.label
+                          ? 'Connected'
+                          : route.label}
+                      </Text>
+                    </View>
+                    {loadingId === key && <ActivityIndicator color="#FFFFFF" />}
+                  </Pressable>
+                );
+              })}
+            {btPermissionNeeded && (
+              <Pressable
+                onPress={() => requestBtPermission()}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  backgroundColor: 'rgba(255,255,255,0.08)',
+                  borderRadius: 12,
+                  padding: 12,
+                  borderWidth: 1,
+                  borderColor: 'rgba(34,197,94,0.45)',
+                }}
+              >
+                <Bluetooth size={20} color="#FFFFFF" />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: '#FFFFFF', fontSize: 15 }}>
+                    Bluetooth access needed
+                  </Text>
+                  <Text style={{ color: '#b3b3b3', fontSize: 12 }}>
+                    Tap to see connected audio devices
+                  </Text>
+                </View>
+                <Text
+                  style={{ color: '#22c55e', fontSize: 12, fontWeight: '600' }}
+                >
+                  Grant
                 </Text>
               </Pressable>
-            </View>
-          )}
-          {!remote && castState === 'connecting' && (
-            <ActivityIndicator color="#FFFFFF" />
-          )}
-          {btPermissionNeeded && (
-            <Pressable
-              onPress={() => requestBtPermission()}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-                backgroundColor: 'rgba(255,255,255,0.08)',
-                borderRadius: 12,
-                padding: 12,
-                borderWidth: 1,
-                borderColor: 'rgba(34,197,94,0.45)',
-              }}
-            >
-              <Bluetooth size={20} color="#FFFFFF" />
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: '#FFFFFF', fontSize: 15 }}>
-                  Bluetooth access needed
-                </Text>
-                <Text style={{ color: '#b3b3b3', fontSize: 12 }}>
-                  Tap to allow listing and connecting devices
-                </Text>
-              </View>
-              <Text
-                style={{ color: '#22c55e', fontSize: 12, fontWeight: '600' }}
+            )}
+            {targets.map(d => (
+              <Pressable
+                key={d.id}
+                accessibilityRole="button"
+                disabled={
+                  remote?.desktop.guest ||
+                  loadingId !== null ||
+                  (!remote && castState === 'connecting')
+                }
+                onPress={async () => {
+                  setLoadingId(d.id);
+                  try {
+                    if (remote)
+                      await sendRemote('device=' + encodeURIComponent(d.name));
+                    else if (!(await local.castStartSession(d.id))) {
+                      throw new Error(
+                        'This Cast device is no longer available.',
+                      );
+                    }
+                  } catch (e) {
+                    Alert.alert(
+                      'Cast failed',
+                      e instanceof Error ? e.message : String(e),
+                    );
+                  } finally {
+                    setLoadingId(null);
+                  }
+                }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: 12,
+                }}
               >
-                Grant
+                {remote ? (
+                  <Monitor size={20} color="#FFFFFF" />
+                ) : (
+                  <Cast size={20} color="#FFFFFF" />
+                )}
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: '#FFFFFF', fontSize: 15 }}>
+                    {d.name}
+                  </Text>
+                  <Text style={{ color: '#b3b3b3', fontSize: 12 }}>
+                    {d.modelName || (remote ? 'Desktop output' : 'Google Cast')}
+                  </Text>
+                </View>
+                {loadingId === d.id ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : null}
+              </Pressable>
+            ))}
+            {!targets.length &&
+              (remote || (!alternatives.length && !btPermissionNeeded)) && (
+                <Text style={sheet.empty}>
+                  {remote
+                    ? 'No other desktop outputs available'
+                    : !btEnabled
+                    ? 'Bluetooth is off. No other devices found.'
+                    : 'No other devices found'}
+                </Text>
+              )}
+          </ScrollView>
+          {!remote && !isCasting && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={outputs.openSwitcher}
+              style={sheet.footer}
+            >
+              <SlidersHorizontal size={19} color="#fff" />
+              <Text style={{ flex: 1, color: '#fff', fontSize: 15 }}>
+                {outputs.switcherLabel}
               </Text>
+              <ChevronRight size={19} color="#bdb8b5" />
             </Pressable>
           )}
-          {!hasDevices ? (
-            <View style={styles.lyricsCenterState}>
-              <Text style={styles.lyricsStateText}>{emptyStateLines}</Text>
-            </View>
-          ) : (
-            <>
-              {castDevices.length === 0 && (
-                <Text style={[styles.lyricsStateText, { paddingVertical: 4 }]}>
-                  {castStatusText}
-                </Text>
-              )}
-              {castDevices.map(d => (
-                <Pressable
-                  key={d.id}
-                  disabled={remote?.desktop.guest}
-                  onPress={async () => {
-                    setLoadingId(d.id);
-                    try {
-                      if (remote)
-                        await sendRemote(
-                          'device=' + encodeURIComponent(d.name),
-                        );
-                      else await local.castStartSession(d.id);
-                    } catch (e) {
-                      Alert.alert(
-                        'Cast failed',
-                        e instanceof Error ? e.message : String(e),
-                      );
-                    } finally {
-                      setLoadingId(null);
-                    }
-                  }}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 12,
-                    padding: 12,
-                  }}
-                >
-                  {remote ? (
-                    <Monitor size={20} color="#FFFFFF" />
-                  ) : (
-                    <Cast size={20} color="#FFFFFF" />
-                  )}
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ color: '#FFFFFF', fontSize: 15 }}>
-                      {d.name}
-                    </Text>
-                    {d.modelName ? (
-                      <Text style={{ color: '#b3b3b3', fontSize: 12 }}>
-                        {d.modelName}
-                      </Text>
-                    ) : null}
-                    {connectedCastDevice?.id === d.id ? (
-                      <Text style={{ color: '#22c55e', fontSize: 12 }}>
-                        Connected
-                      </Text>
-                    ) : null}
-                  </View>
-                  {loadingId === d.id ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : null}
-                </Pressable>
-              ))}
-              {!remote && btDevices.length === 0 && !btPermissionNeeded && (
-                <Text style={[styles.lyricsStateText, { paddingVertical: 4 }]}>
-                  {btStatusText}
-                </Text>
-              )}
-              {btDevices.map(d => (
-                <Pressable
-                  key={d.address}
-                  disabled={d.connected || connectingBt !== null}
-                  onPress={() => connectBtDevice(d.address)}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 12,
-                    padding: 12,
-                    opacity: d.connected ? 0.75 : 1,
-                  }}
-                >
-                  <Bluetooth size={20} color="#FFFFFF" />
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ color: '#FFFFFF', fontSize: 15 }}>
-                      {d.name}
-                    </Text>
-                    {d.connected && !d.active ? (
-                      <Text style={{ color: '#b3b3b3', fontSize: 12 }}>
-                        Connected for calls
-                      </Text>
-                    ) : null}
-                    {d.connected ? (
-                      <Text style={{ color: '#22c55e', fontSize: 12 }}>
-                        Connected
-                      </Text>
-                    ) : null}
-                  </View>
-                  {connectingBt === d.address ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : null}
-                </Pressable>
-              ))}
-            </>
-          )}
-        </ScrollView>
-      </GestureDetector>
-    </Animated.View>
+        </Animated.View>
+      </GestureHandlerRootView>
+    </Modal>
   );
 }
+
+const sheet = StyleSheet.create({
+  panel: {
+    backgroundColor: '#1b1817',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 18,
+  },
+  handle: {
+    alignSelf: 'center',
+    height: 4,
+    width: 38,
+    borderRadius: 2,
+    backgroundColor: '#716b68',
+    marginTop: 10,
+    marginBottom: 6,
+  },
+  heading: { flexDirection: 'row', alignItems: 'center', paddingLeft: 8 },
+  title: { flex: 1, fontSize: 22, fontWeight: '600', color: '#fff' },
+  control: {
+    height: 48,
+    width: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  active: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 16,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: '#514c49',
+  },
+  name: { fontSize: 17, fontWeight: '600', color: '#fff' },
+  status: { fontSize: 13, color: '#77efa7', marginTop: 3 },
+  empty: { fontSize: 14, color: '#c5bfbc', padding: 12 },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingHorizontal: 12,
+    minHeight: 56,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: '#514c49',
+  },
+});
 
 function LyricsScreen({
   remoteTrack,
@@ -1127,7 +1201,7 @@ function LyricsScreen({
   coverUrl: string | null;
   title: string;
   subtitle: string;
-  setActiveSubScreen(screen: 'player' | 'lyrics' | 'queue' | 'cast'): void;
+  setActiveSubScreen(screen: 'player' | 'lyrics' | 'queue'): void;
   navigation: any;
   currentTime: number;
   currentStationSong: { track: TrackInfo; albumArt: AlbumArtResult } | null;
@@ -1428,7 +1502,7 @@ function NowPlayingScreen({
   const [isDraggingSeek, setIsDraggingSeek] = useState(false);
   const [seekPreviewRatio, setSeekPreviewRatio] = useState(0);
   const [activeSubScreen, setActiveSubScreen] = useState<
-    'player' | 'lyrics' | 'queue' | 'cast'
+    'player' | 'lyrics' | 'queue'
   >('player');
   const {
     local,
@@ -1465,21 +1539,20 @@ function NowPlayingScreen({
     stationPlayHistory,
   } = local;
   const { connectedCastDevice } = local;
-  // Same source of truth as the Cast screen's "Playing from" row.
-  const { activeDevice: activeBtDevice } = useBluetoothOutput();
+  const outputs = useAudioOutputs(!remote);
+  const { activeDevice: activeBtDevice } = outputs.bluetooth;
+  const CurrentIcon = outputIcon(outputs.current?.kind);
   const translateY = useSharedValue(0);
   // Native gestures for the scrollable sub-screens. The sheet's pan gesture waits for
   // these to fail, so a vertical drag that starts inside a list scrolls the list instead
   // of dragging the whole player down.
   const queueScrollGesture = useNativeGesture();
-  const castScrollGesture = useNativeGesture();
+  const [devicesOpen, setDevicesOpen] = useState(false);
   const historyScrollGesture = useNativeGesture();
 
   // Mount with delay so close animation can finish before unmount (except main player)
   const { shouldMount: shouldMountLyrics, isVisible: isLyricsVisible } =
     useDelayedMount(activeSubScreen === 'lyrics');
-  const { shouldMount: shouldMountCast, isVisible: isCastVisible } =
-    useDelayedMount(activeSubScreen === 'cast');
   const { shouldMount: shouldMountQueue, isVisible: isQueueVisible } =
     useDelayedMount(activeSubScreen === 'queue');
 
@@ -1628,9 +1701,7 @@ function NowPlayingScreen({
       }
     },
     requireToFail: (() => {
-      if (activeSubScreen === 'cast') {
-        return castScrollGesture;
-      } else if (activeSubScreen === 'queue') {
+      if (activeSubScreen === 'queue') {
         if (remote || (currentSong && queue.length > 0)) {
           return queueScrollGesture;
         } else if (stationPlayHistory.length) {
@@ -2556,34 +2627,41 @@ function NowPlayingScreen({
                   </Text>
                 )}
               </View>
-              {!currentStation && (!remote || remoteTrack) && (
-                <Pressable
-                  onPress={() => {
-                    if (activeSubScreen === 'lyrics') {
-                      setActiveSubScreen('player');
-                    } else {
-                      setActiveSubScreen('lyrics');
-                    }
-                  }}
-                  style={styles.closeButton}
-                >
-                  <MicVocal size={20} color={'#FFFFFF'} />
-                </Pressable>
-              )}
-              {!remote && (
-                <Pressable
-                  onPress={() => {
-                    if (currentSong) {
-                      openSongMenu(currentSong);
-                    } else if (currentStation) {
-                      openStationMenu(currentStation);
-                    }
-                  }}
-                  style={styles.closeButton}
-                >
-                  <EllipsisVertical size={20} color={'#FFFFFF'} />
-                </Pressable>
-              )}
+              <View style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                backgroundColor: colors.secondLayerThin,
+                borderRadius: 50,
+              }}>
+                {!currentStation && (!remote || remoteTrack) && (
+                  <Pressable
+                    onPress={() => {
+                      if (activeSubScreen === 'lyrics') {
+                        setActiveSubScreen('player');
+                      } else {
+                        setActiveSubScreen('lyrics');
+                      }
+                    }}
+                    style={{ padding: 10 }}
+                  >
+                    <MicVocal size={20} color={'#FFFFFF'} />
+                  </Pressable>
+                )}
+                {!remote && (
+                  <Pressable
+                    onPress={() => {
+                      if (currentSong) {
+                        openSongMenu(currentSong);
+                      } else if (currentStation) {
+                        openStationMenu(currentStation);
+                      }
+                    }}
+                    style={{ padding: 10 }}
+                  >
+                    <EllipsisVertical size={20} color={'#FFFFFF'} />
+                  </Pressable>
+                )}
+              </View>
             </View>
           </View>
 
@@ -2872,7 +2950,9 @@ function NowPlayingScreen({
             }}
           >
             <TouchableOpacity
-              onPress={() => setActiveSubScreen('cast')}
+              accessibilityRole="button"
+              accessibilityLabel="Switch device"
+              onPress={() => setDevicesOpen(true)}
               style={{
                 flex: 1,
                 minWidth: 0,
@@ -2908,38 +2988,16 @@ function NowPlayingScreen({
                     {connectedCastDevice.name}
                   </Text>
                 </>
-              ) : activeBtDevice ? (
-                <>
-                  <Bluetooth size={20} color={'#FFFFFF'} />
-                  <Text
-                    numberOfLines={1}
-                    ellipsizeMode="tail"
-                    style={{
-                      color: '#FFFFFF',
-                      fontSize: 16,
-                      fontWeight: '500',
-                      flexShrink: 1,
-                      minWidth: 0,
-                    }}
-                  >
-                    {activeBtDevice.name}
-                  </Text>
-                </>
               ) : (
                 <>
-                  <Smartphone size={20} color={'#FFFFFF'} />
+                  <CurrentIcon size={20} color="#FFFFFF" />
                   <Text
                     numberOfLines={1}
                     ellipsizeMode="tail"
-                    style={{
-                      color: '#FFFFFF',
-                      fontSize: 16,
-                      fontWeight: '500',
-                      flexShrink: 1,
-                      minWidth: 0,
-                    }}
+                    style={styles.subtitle}
                   >
-                    This phone
+                    {outputs.current?.name ??
+                      (outputs.routes.length ? 'System audio' : 'This phone')}
                   </Text>
                 </>
               )}
@@ -2996,12 +3054,10 @@ function NowPlayingScreen({
             </Pressable>
           </View>
 
-          {shouldMountCast && (
-            <CastScreen
-              isVisible={isCastVisible}
-              styles={styles}
-              coverUrl={coverUrl}
-              scrollGesture={castScrollGesture}
+          {devicesOpen && (
+            <DevicesSheet
+              outputs={outputs}
+              onClose={() => setDevicesOpen(false)}
             />
           )}
           {shouldMountQueue &&

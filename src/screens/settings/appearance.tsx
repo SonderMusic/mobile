@@ -21,8 +21,9 @@ import {
   useAppTheme,
   type ResolvedThemeOption,
 } from '../../contexts/theme-context';
-import { Switch } from 'react-native-paper';
+import { Switch } from '../../components/switch';
 import TouchableScale from '../../components/touchable-scale';
+import { getFontFamily } from '../../utils/fonts';
 
 const PREVIEW_COLORS = {
   light: {
@@ -135,20 +136,16 @@ function AppearanceSettingsScreen() {
           marginBottom: 12,
         },
         backButton: {
-          width: 44,
-          height: 44,
-          borderRadius: 22,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
+          padding: 10,
+          borderRadius: 64,
+          marginRight: 8,
+          borderColor: colors.line,
           borderWidth: 1,
         },
         title: {
           fontSize: 32,
-          fontWeight: '100',
           color: colors.text,
-          flexShrink: 1,
+          fontFamily: getFontFamily(700, 'normal', 'instrumentSans'),
         },
         content: {
           paddingHorizontal: 20,
@@ -253,18 +250,22 @@ function AppearanceSettingsScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
+      <View
+        style={{
+          alignItems: 'center',
+          flexDirection: 'row',
+          gap: 8,
+          marginBottom: 16,
+          marginHorizontal: 16,
+        }}
+      >
+        <TouchableScale
           onPress={() => navigation.goBack()}
           style={styles.backButton}
         >
-          <ChevronLeft size={24} color={colors.text} />
-        </Pressable>
-        <Text accessibilityRole="header" style={styles.title}>
-          Appearance
-        </Text>
+          <ChevronLeft size={18} color={colors.text} />
+        </TouchableScale>
+        <Text style={styles.title}>appearance</Text>
       </View>
       <ScrollView
         contentContainerStyle={styles.content}
@@ -383,6 +384,7 @@ function AppearanceSettingsScreen() {
               </Text>
             </View>
             <Switch
+              accessible={false}
               value={pureBlack}
               onValueChange={setPureBlack}
               disabled={!pureBlackAvailable}

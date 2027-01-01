@@ -26,7 +26,9 @@ import {
   isErrorWithCode,
   pickDirectory,
 } from '@react-native-documents/picker';
-import { Switch } from 'react-native-paper';
+import { Switch } from '../../components/switch';
+import { getFontFamily } from '../../utils/fonts';
+import TouchableScale from '../../components/touchable-scale';
 
 function formatScanTime(timestamp: number | null): string {
   if (!timestamp) return 'Never scanned';
@@ -142,37 +144,34 @@ export default function LocalFilesSettingsScreen() {
       StyleSheet.create({
         container: {
           flex: 1,
-          paddingTop: insets.top + 4,
-          backgroundColor: colors.background,
+          backgroundColor: colors.background
         },
         headerRow: {
-          alignItems: 'flex-start',
+          flexDirection: 'row',
+          alignItems: 'center',
           gap: 8,
-          marginBottom: 16,
+          marginBottom: 20,
           marginHorizontal: 16,
         },
         backButton: {
-          padding: 8,
+          padding: 10,
           borderRadius: 64,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
+          marginRight: 8,
+          borderColor: colors.line,
           borderWidth: 1,
         },
         title: {
           fontSize: 32,
-          fontWeight: '100',
           color: colors.text,
+          fontFamily: getFontFamily(700, 'normal', 'instrumentSans'),
         },
         content: {
-          paddingBottom: insets.bottom + 140,
-          gap: 16,
-          paddingHorizontal: 16,
+          paddingTop: insets.top + 4,
+          paddingBottom: insets.bottom + 32,
         },
         card: {
-          borderRadius: 16,
-          borderWidth: 1,
+          borderTopWidth: 1,
           borderColor: colors.faint,
-          backgroundColor: colors.secondLayerThin,
           padding: 16,
           gap: 10,
         },
@@ -247,15 +246,14 @@ export default function LocalFilesSettingsScreen() {
           justifyContent: 'center',
           gap: 8,
           padding: 16,
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: colors.faint,
-          backgroundColor: colors.secondLayerThin,
+          borderRadius: 60,
+          backgroundColor: colors.primary,
         },
         buttonText: {
-          color: colors.text,
-          fontSize: 15,
-          fontWeight: '600',
+          color: colors.background,
+          fontSize: 16,
+          textAlign: 'center',
+          fontFamily: getFontFamily(700, 'normal')
         },
         error: {
           color: colors.notification,
@@ -270,44 +268,74 @@ export default function LocalFilesSettingsScreen() {
           alignItems: 'center',
           gap: 8,
         },
+        settingRow: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          paddingVertical: 16,
+          paddingHorizontal: 16,
+        },
+        textWrap: {
+          flex: 1,
+          minWidth: 0,
+        },
+        settingTitle: {
+          color: colors.text,
+          fontSize: 15,
+          fontWeight: '600',
+        },
+        settingSubtitle: {
+          color: colors.textMuted,
+          fontSize: 12,
+          marginTop: 3,
+        },
       }),
     [colors, insets],
   );
 
   return (
     <View style={styles.container}>
-      <View style={styles.headerRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={() => navigation.goBack()}
-          style={styles.backButton}
-        >
-          <ChevronLeft size={24} color={colors.text} />
-        </Pressable>
-        <Text style={styles.title}>Local Files</Text>
-      </View>
-
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.card}>
-          <View style={styles.row}>
-            <View style={styles.rowText}>
-              <Text style={styles.label}>Play music on this device</Text>
-              <Text style={styles.description}>
-                Scan the folders you choose and show the tracks in a Local Files
-                playlist.
-              </Text>
-            </View>
-            <Switch
-              value={enabled}
-              disabled={toggling}
-              onValueChange={handleToggle}
-            />
-          </View>
+        <View
+          style={{
+            alignItems: 'center',
+            flexDirection: 'row',
+            gap: 8,
+            marginBottom: 16,
+            marginHorizontal: 16,
+          }}
+        >
+          <TouchableScale
+            onPress={() => navigation.goBack()}
+            style={styles.backButton}
+          >
+            <ChevronLeft size={18} color={colors.text} />
+          </TouchableScale>
+          <Text style={styles.title}>local files</Text>
         </View>
+        <Pressable
+          onPress={() => handleToggle(!enabled)}
+          android_ripple={{ color: colors.secondLayer }}
+          style={styles.settingRow}
+        >
+          <View style={styles.textWrap}>
+            <Text style={styles.settingTitle}>Play music on this device</Text>
+            <Text style={styles.settingSubtitle}>
+              Scan the folders you choose and show the tracks in a Local Files
+              playlist.
+            </Text>
+          </View>
+          <Switch
+            accessibilityLabel="Play music on this device"
+            value={enabled}
+            disabled={toggling}
+            onValueChange={handleToggle}
+          />
+        </Pressable>
 
         <View style={styles.card}>
           <View style={styles.row}>
@@ -347,14 +375,14 @@ export default function LocalFilesSettingsScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={handleAddFolder}
-            style={styles.addButton}
+            style={styles.button}
           >
             {picking ? (
-              <ActivityIndicator size="small" color={colors.text} />
+              <ActivityIndicator size="small" color={colors.background} />
             ) : (
-              <FolderPlus size={18} color={colors.text} />
+              <FolderPlus size={18} color={colors.background} />
             )}
-            <Text style={styles.addButtonText}>Add folder</Text>
+            <Text style={styles.buttonText}>add folder</Text>
           </Pressable>
         </View>
 
@@ -384,12 +412,12 @@ export default function LocalFilesSettingsScreen() {
             style={[styles.button, (!enabled || scanning) && styles.disabled]}
           >
             {scanning ? (
-              <ActivityIndicator size="small" color={colors.text} />
+              <ActivityIndicator size="small" color={colors.background} />
             ) : (
-              <RefreshCw size={18} color={colors.text} />
+              <RefreshCw size={18} color={colors.background} />
             )}
             <Text style={styles.buttonText}>
-              {scanning ? 'Scanning…' : 'Scan now'}
+              {scanning ? 'scanning…' : 'scan now'}
             </Text>
           </Pressable>
         </View>
@@ -400,7 +428,8 @@ export default function LocalFilesSettingsScreen() {
           </Text>
         ) : null}
 
-        <Text style={styles.description}>
+        <Text style={[styles.description, {paddingHorizontal: 16,
+        paddingVertical: 8}]}>
           Sonder rescans your folders periodically while the app is open. Track
           details are stored on this device, so the Local Files playlist loads
           instantly. Removing a folder only removes it from Sonder; your files are

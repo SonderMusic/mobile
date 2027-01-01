@@ -1,38 +1,41 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
-import Text from '../../components/text'
-import { useNavigation } from '@react-navigation/native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ChevronLeft } from 'lucide-react-native'
-import { useAppTheme } from '../../contexts/theme-context'
+import Text from '../../components/text';
+import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ChevronLeft } from 'lucide-react-native';
+import { useAppTheme } from '../../contexts/theme-context';
 import {
   authorizeSpotify,
   hasSpotifyTokens,
-} from '../../services/spotify-auth'
+} from '../../services/spotify-auth';
+import { getFontFamily } from '../../utils/fonts';
 
 function MusicTransfer() {
-  const navigation = useNavigation()
-  const insets = useSafeAreaInsets()
-  const { theme: { colors } } = useAppTheme()
-  const [connecting, setConnecting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  const {
+    theme: { colors },
+  } = useAppTheme();
+  const [connecting, setConnecting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleConnect = async () => {
-    setConnecting(true)
-    setError(null)
+    setConnecting(true);
+    setError(null);
     try {
-      await authorizeSpotify()
-      navigation.navigate('TransferReview' as never)
+      await authorizeSpotify();
+      navigation.navigate('TransferReview' as never);
     } catch (connectError) {
       setError(
         connectError instanceof Error
           ? connectError.message
           : 'Spotify authorization failed',
-      )
+      );
     } finally {
-      setConnecting(false)
+      setConnecting(false);
     }
-  }
+  };
 
   const styles = useMemo(
     () =>
@@ -43,23 +46,23 @@ function MusicTransfer() {
           backgroundColor: colors.background,
         },
         headerRow: {
-          alignItems: 'flex-start',
+          alignItems: 'center',
+          flexDirection: 'row',
           gap: 8,
           marginBottom: 16,
           marginHorizontal: 16,
         },
         backButton: {
-          padding: 8,
+          padding: 10,
           borderRadius: 64,
           marginRight: 8,
-          backgroundColor: colors.secondLayerThin,
-          borderColor: colors.faint,
+          borderColor: colors.line,
           borderWidth: 1,
         },
         title: {
           fontSize: 32,
-          fontWeight: '100',
           color: colors.text,
+          fontFamily: getFontFamily(700, 'normal', 'instrumentSans'),
         },
         settingRow: {
           flexDirection: 'row',
@@ -103,15 +106,18 @@ function MusicTransfer() {
         },
       }),
     [colors, insets],
-  )
+  );
 
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
-          <ChevronLeft size={24} color={colors.text} />
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+        >
+          <ChevronLeft size={18} color={colors.text} />
         </Pressable>
-        <Text style={styles.title}>Transfer Your Library</Text>
+        <Text style={styles.title}>music transfer</Text>
       </View>
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Select your music service</Text>
@@ -136,7 +142,7 @@ function MusicTransfer() {
       </Pressable>
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
     </View>
-  )
+  );
 }
 
-export default MusicTransfer
+export default MusicTransfer;

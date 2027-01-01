@@ -7,6 +7,6 @@ import com.facebook.react.uimanager.ViewManager
 
 class SystemUiPackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-        listOf(SystemUiModule(reactContext))
+        listOf(SystemUiModule(reactContext), AudioOutputsModule(reactContext))
     override fun createViewManagers(reactContext: ReactApplicationContext) = emptyList<ViewManager<*, *>>()
 }

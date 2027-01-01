@@ -16,6 +16,9 @@ end
 
 target 'SonderMobile' do
   config = use_native_modules!
+  audio = Pod::Executable.execute_command('node', [File.join(__dir__, '../scripts/prepare-audio.cjs'), 'ios']).strip
+  pod 'RNASDSP', :path => audio
+  pod 'SwiftAudioEx', :path => audio
 
   use_react_native!(
     :path => config[:reactNativePath],

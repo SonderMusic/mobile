@@ -1,4 +1,5 @@
 import { createAudioPlayer, type AudioPlayer, type CastDevice, type CastState } from '@dablulite/rn-audio-stream';
+import { enhancementOptions, readEnhancementSettings } from '../utils/audioEnhancement';
 
 const DEFAULT_PLAYER_VOLUME = 1;
 const DEFAULT_PLAYER_REPEAT = 'off' as const;
@@ -43,6 +44,7 @@ export function getOrCreatePlayer(): Promise<AudioPlayer> {
     cache: { enabled: boolean };
   } = {
     volume: DEFAULT_PLAYER_VOLUME,
+    audioEnhancement: enhancementOptions(readEnhancementSettings()),
     repeatMode: DEFAULT_PLAYER_REPEAT,
     // Downloads are managed by Sonder. The package cache rejects external local
     // files offline and would otherwise duplicate downloads outside our queue.
@@ -50,6 +52,10 @@ export function getOrCreatePlayer(): Promise<AudioPlayer> {
     onCastStateChange: (s, d) => castStateSubs.forEach(cb => cb(s, d)),
     onCastDevicesChange: d => castDevicesSubs.forEach(cb => cb(d)),
     onCastSessionStart: d => castSessionStartSubs.forEach(cb => cb(d)),
+    onCastSessionError: () => {
+      const { Alert } = require('react-native');
+      Alert.alert('Cast failed', 'Check that the receiver can reach your music server and try again.');
+    },
     onCastSessionEnd: () => castSessionEndSubs.forEach(cb => cb()),
   };
   store.promise = createAudioPlayer(

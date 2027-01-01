@@ -142,7 +142,7 @@ function TabBar({
     <>
       <View style={styles.container}>
         <LinearGradient
-          colors={['#000000E4', 'transparent']}
+          colors={[colorScheme === 'dark' ? '#000000E4' : '#FFFFFFF8', 'transparent']}
           start={{ x: 0, y: 1 }}
           end={{ x: 0, y: 0 }}
           style={styles.gradient}
@@ -329,12 +329,12 @@ function TabBar({
                       {options.tabBarIcon &&
                         options.tabBarIcon({
                           focused: isFocused,
-                          color: isFocused ? '#FFFFFF' : colors.textMuted,
+                          color: isFocused ? colors.text : colors.textMuted,
                           size: 20,
                         })}
                       <Text
                         style={{
-                          color: isFocused ? '#FFFFFF' : colors.textMuted,
+                          color: isFocused ? colors.text : colors.textMuted,
                           fontSize: 20,
                         }}
                       >

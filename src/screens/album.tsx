@@ -257,7 +257,7 @@ function AlbumScreen({
         infoRow: {
           width: "100%",
           minWidth: 0,
-          position: "relative"
+          position: "relative",
         },
         infoColumn: {
           flexDirection: "column",
@@ -266,6 +266,7 @@ function AlbumScreen({
           flexShrink: 0,
           zIndex: 1,
           paddingHorizontal: 20,
+          paddingTop: 20
         },
       }),
     [colors.background, colors.card, colors.faint, colors.primary, colors.secondLayerThin, colors.text, colors.textMuted, insets.bottom, insets.top, shadows.glass, shadows.main],
@@ -689,35 +690,29 @@ function AlbumScreen({
               </Pressable>
             </View>
             <View style={styles.hero}>
+              <Svg
+                height="100%"
+                width="100%"
+                style={{ position: "absolute", bottom: 0, left: 0, right: 0 }}
+              >
+                <Defs>
+                  <LinearGradient id="grad" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <Stop offset="30%" stopColor={colors.background} stopOpacity="0" />
+                    <Stop
+                      offset="100%"
+                      stopColor={colors.background}
+                      stopOpacity="1"
+                    />
+                  </LinearGradient>
+                </Defs>
+                <Rect width="100%" height="100%" fill="url(#grad)" />
+              </Svg>
               <View style={styles.coverWrap}>
                 {coverUrl ? (
                   <Image source={{ uri: coverUrl }} style={styles.coverImage} />
                 ) : null}
               </View>
-
               <View style={styles.infoRow}>
-                <Svg
-                  height="100%"
-                  width="100%"
-                  style={{ position: "absolute", bottom: 0, left: 0, right: 0 }}
-                >
-                  <Defs>
-                    <LinearGradient id="grad" x1="0%" y1="0%" x2="0%" y2="100%">
-                      <Stop offset="0%" stopColor={colors.background} stopOpacity="0" />
-                      <Stop
-                        offset="30%"
-                        stopColor={colors.background}
-                        stopOpacity="0.5"
-                      />
-                      <Stop
-                        offset="700%"
-                        stopColor={colors.background}
-                        stopOpacity="1"
-                      />
-                    </LinearGradient>
-                  </Defs>
-                  <Rect width="100%" height="100%" fill="url(#grad)" />
-                </Svg>
                 <View style={styles.infoColumn}>
                     <Text numberOfLines={1} style={styles.albumTitle}>
                       {albumData.name}

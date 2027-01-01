@@ -66,21 +66,21 @@
     "semantic_hash": ""
   },
   "__tests__/appearance-settings.test.tsx": {
-    "mtime": 1793262666.4798603,
-    "seen": 1798136294.8099413,
-    "ast_hash": "4c387bbd176ea66e96fab6c64b1ea1ba",
+    "mtime": 1798569571.2029471,
+    "seen": 1798569592.0277731,
+    "ast_hash": "0ce48aadf3b736b3b03be040fdc2ec00",
     "semantic_hash": ""
   },
   "__tests__/audio-player-bootstrap.test.ts": {
-    "mtime": 1793269916.834585,
-    "seen": 1798136294.809942,
-    "ast_hash": "8be3d4cca1eee4d6910eee87d3b5071b",
+    "mtime": 1798661445.7587552,
+    "seen": 1798714770.5044148,
+    "ast_hash": "deb62c6d10f2c39d45045204e375ef22",
     "semantic_hash": ""
   },
   "__tests__/audio-player-login.test.tsx": {
-    "mtime": 1792019766.9817545,
-    "seen": 1798136294.809943,
-    "ast_hash": "2a284984c903225d977432835a2c31d5",
+    "mtime": 1798661445.7611885,
+    "seen": 1798714770.5044165,
+    "ast_hash": "f06c0488ded0af51ec4d2433a9735f7d",
     "semantic_hash": ""
   },
   "__tests__/bitPerfectAura.test.ts": {
@@ -186,9 +186,9 @@
     "semantic_hash": ""
   },
   "__tests__/storage-settings.test.tsx": {
-    "mtime": 1792013407.4600525,
-    "seen": 1798136294.8099601,
-    "ast_hash": "d90a4b9449ebed0dcbe3fddf8c7d306a",
+    "mtime": 1798569588.7260487,
+    "seen": 1798569592.0278003,
+    "ast_hash": "aa2019a33adecc3ec03e0860b836202a",
     "semantic_hash": ""
   },
   "__tests__/subsonic-playback-cleanup.test.tsx": {
@@ -228,20 +228,20 @@
     "semantic_hash": ""
   },
   "android/app/build.gradle": {
-    "mtime": 1798332017.9197183,
-    "seen": 1798332019.905206,
-    "ast_hash": "544c3a4cb93d970bd444fd45d474f1b7",
+    "mtime": 1798661265.9542549,
+    "seen": 1798714770.5044725,
+    "ast_hash": "092c0ea3e86ef93fd4dc7492988c6dd5",
     "semantic_hash": ""
   },
   "android/app/src/main/java/dev/dablulite/sonder/BtCodecModule.kt": {
-    "mtime": 1793269714.5598843,
-    "seen": 1798136294.8099675,
-    "ast_hash": "91eaf7cfd763599b43f84f340a1b0c26",
+    "mtime": 1798356697.4892426,
+    "seen": 1798356706.2064576,
+    "ast_hash": "da7edab12e11aee40730bd66720b7971",
     "semantic_hash": ""
   },
   "android/app/src/main/java/dev/dablulite/sonder/BtCodecPackage.kt": {
-    "mtime": 1793269714.5258842,
-    "seen": 1798136294.8099687,
+    "mtime": 1798575756.7161744,
+    "seen": 1798575798.7053893,
     "ast_hash": "54f7a76195fcb680729c7fd5e63c9b67",
     "semantic_hash": ""
   },
@@ -282,9 +282,9 @@
     "semantic_hash": ""
   },
   "android/app/src/main/java/dev/dablulite/sonder/MainApplication.kt": {
-    "mtime": 1793269714.502884,
-    "seen": 1798136294.8099756,
-    "ast_hash": "97d71d129fde7e5b6efb1618c177e8fd",
+    "mtime": 1798661265.956265,
+    "seen": 1798714770.5044882,
+    "ast_hash": "2b1375b7aee7cb4f936d531dfa89591a",
     "semantic_hash": ""
   },
   "android/app/src/main/java/dev/dablulite/sonder/ScreenCornerRadiusModule.kt": {
@@ -300,15 +300,15 @@
     "semantic_hash": ""
   },
   "android/app/src/main/java/dev/dablulite/sonder/SystemUiModule.kt": {
-    "mtime": 1793269714.5228841,
-    "seen": 1798136294.8099785,
-    "ast_hash": "729746084267ee99e587673abd0a7cc8",
+    "mtime": 1798356697.4888852,
+    "seen": 1798356706.2064834,
+    "ast_hash": "203a84d8623402cdee2249654d684802",
     "semantic_hash": ""
   },
   "android/app/src/main/java/dev/dablulite/sonder/SystemUiPackage.kt": {
-    "mtime": 1793269714.5318842,
-    "seen": 1798136294.8099794,
-    "ast_hash": "9ef2816d71ac9fa12b1d0ea6200fa5fc",
+    "mtime": 1798575756.7172365,
+    "seen": 1798575798.705401,
+    "ast_hash": "3574cfd14ab05f9637917154ea35cff7",
     "semantic_hash": ""
   },
   "android/app/src/main/java/dev/dablulite/sonder/UsbAudioModule.kt": {
@@ -360,9 +360,9 @@
     "semantic_hash": ""
   },
   "android/build.gradle": {
-    "mtime": 1788259019.8767323,
-    "seen": 1798136294.8099873,
-    "ast_hash": "74014af2db75a552491eae9d667d4936",
+    "mtime": 1798661265.9412549,
+    "seen": 1798714770.5045073,
+    "ast_hash": "3471d669123cc64675dc9ca22025a32a",
     "semantic_hash": ""
   },
   "android/gradlew": {
@@ -378,9 +378,9 @@
     "semantic_hash": ""
   },
   "android/settings.gradle": {
-    "mtime": 1793269916.834585,
-    "seen": 1798136294.80999,
-    "ast_hash": "aefe183688fe305ad5c44b61ce1ce915",
+    "mtime": 1798661265.9402547,
+    "seen": 1798714770.5045118,
+    "ast_hash": "8cf7f2747906b4c7178f396e921c5e75",
     "semantic_hash": ""
   },
   "app.json": {
@@ -582,9 +582,9 @@
     "semantic_hash": ""
   },
   "src/components/featured-album.tsx": {
-    "mtime": 1793041240.3454947,
-    "seen": 1798136294.810022,
-    "ast_hash": "a12c24231d578c183f1699f29d1947c5",
+    "mtime": 1798662582.2332397,
+    "seen": 1798714770.5045757,
+    "ast_hash": "dae0ea5862dfaa8d9dac123478b95b58",
     "semantic_hash": ""
   },
   "src/components/featured-station.tsx": {
@@ -684,15 +684,15 @@
     "semantic_hash": ""
   },
   "src/contexts/audio-player-bootstrap.ts": {
-    "mtime": 1793389697.2495728,
-    "seen": 1798136294.8100364,
-    "ast_hash": "0158f49f38c744c4f15a0b37a5d4ae8e",
+    "mtime": 1798661563.3510492,
+    "seen": 1798714770.5046031,
+    "ast_hash": "944b13655219f11c899e0d3c0ea8e108",
     "semantic_hash": ""
   },
   "src/contexts/audio-player-context.tsx": {
-    "mtime": 1798141635.5643458,
-    "seen": 1798141669.1117218,
-    "ast_hash": "5946382d097ceca037702f7b97906e65",
+    "mtime": 1798661327.3653142,
+    "seen": 1798714770.5046043,
+    "ast_hash": "eb0052fcd275abff47d44ad983a1a5be",
     "semantic_hash": ""
   },
   "src/contexts/bit-perfect-celebration-context.tsx": {
@@ -846,9 +846,9 @@
     "semantic_hash": ""
   },
   "src/screens/changelog.tsx": {
-    "mtime": 1793388367.8896914,
-    "seen": 1798136294.8100595,
-    "ast_hash": "47bbca72c287e89d3acd762b20e2d6f8",
+    "mtime": 1798574460.3181174,
+    "seen": 1798575798.7054904,
+    "ast_hash": "2bbd3b6d5539d390f22b09f749b8ddca",
     "semantic_hash": ""
   },
   "src/screens/curation.tsx": {
@@ -864,9 +864,9 @@
     "semantic_hash": ""
   },
   "src/screens/home.tsx": {
-    "mtime": 1798255675.9209104,
-    "seen": 1798255689.718363,
-    "ast_hash": "8f9e78a519882101a9ed940ff89d5b37",
+    "mtime": 1798575326.5951467,
+    "seen": 1798575798.7054935,
+    "ast_hash": "63ce4f4160b1aa05f8dd7d82d9672a97",
     "semantic_hash": ""
   },
   "src/screens/index.ts": {
@@ -894,9 +894,9 @@
     "semantic_hash": ""
   },
   "src/screens/library/create-curation.tsx": {
-    "mtime": 1792674200.0487185,
-    "seen": 1798136294.8100665,
-    "ast_hash": "a5bd1662041088929ec6e13f47dcc84d",
+    "mtime": 1798569558.0564556,
+    "seen": 1798569592.0279157,
+    "ast_hash": "92c9a2bd4e1a763f75dc91861479832c",
     "semantic_hash": ""
   },
   "src/screens/library/create-playlist.tsx": {
@@ -912,9 +912,9 @@
     "semantic_hash": ""
   },
   "src/screens/library/downloads.tsx": {
-    "mtime": 1793390431.922464,
-    "seen": 1798136294.810069,
-    "ast_hash": "277106c188a210658e3e1d019a844e18",
+    "mtime": 1798714765.2911053,
+    "seen": 1798714770.5046651,
+    "ast_hash": "a6d881c57f86d9c53200bcf7de91ca4e",
     "semantic_hash": ""
   },
   "src/screens/library/playlists.tsx": {
@@ -948,9 +948,9 @@
     "semantic_hash": ""
   },
   "src/screens/now_playing.tsx": {
-    "mtime": 1798257669.6233966,
-    "seen": 1798257681.693612,
-    "ast_hash": "9d1f24b3930d154015b1ca0a1aab7d89",
+    "mtime": 1798714297.1922514,
+    "seen": 1798714770.5046742,
+    "ast_hash": "3a6c489cda27f119d96ff7920a45a375",
     "semantic_hash": ""
   },
   "src/screens/playlist.tsx": {
@@ -966,27 +966,27 @@
     "semantic_hash": ""
   },
   "src/screens/settings/about.tsx": {
-    "mtime": 1793389182.072992,
-    "seen": 1798136294.8100767,
-    "ast_hash": "abbf5d56e03738c5829f5396c3793636",
+    "mtime": 1798574353.8110998,
+    "seen": 1798575798.7055101,
+    "ast_hash": "e25afd20d3acc75b826446ac151200f9",
     "semantic_hash": ""
   },
   "src/screens/settings/appearance.tsx": {
-    "mtime": 1793293709.4492526,
-    "seen": 1798136294.8100774,
-    "ast_hash": "5e99fef93fd010f78ce02d49d5d3069e",
+    "mtime": 1798573236.2901888,
+    "seen": 1798575798.705511,
+    "ast_hash": "f52b939aa9d7b141a2ebd5ec191375c8",
     "semantic_hash": ""
   },
   "src/screens/settings/audio.tsx": {
-    "mtime": 1798143469.6277819,
-    "seen": 1798144147.7122772,
-    "ast_hash": "3966523965ccdb4301df2dbb6cce561c",
+    "mtime": 1798661327.3677015,
+    "seen": 1798714770.5046818,
+    "ast_hash": "58050d515b129d72f80dfed0aa9d378b",
     "semantic_hash": ""
   },
   "src/screens/settings/canvas.tsx": {
-    "mtime": 1792865601.196498,
-    "seen": 1798136294.8100793,
-    "ast_hash": "fa4ebb8fc064fb7e93fe912c85356fef",
+    "mtime": 1798574652.0802696,
+    "seen": 1798575798.7055132,
+    "ast_hash": "7bc68ad8ae8ba1bbf3275f2d3b8a7835",
     "semantic_hash": ""
   },
   "src/screens/settings/index.tsx": {
@@ -996,33 +996,33 @@
     "semantic_hash": ""
   },
   "src/screens/settings/library.tsx": {
-    "mtime": 1791448498.9748452,
-    "seen": 1798136294.810081,
-    "ast_hash": "00b302f2028804fa2efd675f7c7c04ea",
+    "mtime": 1798573309.2667897,
+    "seen": 1798575798.705515,
+    "ast_hash": "80f1d0609219a96fa04e2564ffbcd77b",
     "semantic_hash": ""
   },
   "src/screens/settings/local-files.tsx": {
-    "mtime": 1793389182.072867,
-    "seen": 1798136294.810082,
-    "ast_hash": "12b2e9f471cd51afaff9b28976659d9e",
+    "mtime": 1798573985.2444744,
+    "seen": 1798575798.7055159,
+    "ast_hash": "a22d61780d4c9cede9b264a843e52e1a",
     "semantic_hash": ""
   },
   "src/screens/settings/music-transfer.tsx": {
-    "mtime": 1791448850.3427076,
-    "seen": 1798136294.810083,
-    "ast_hash": "2e30cec53c00a8b99b16c0e894fa74d7",
+    "mtime": 1798574545.7271664,
+    "seen": 1798575798.7055168,
+    "ast_hash": "001d5254ee17644d92f060e81845c7f9",
     "semantic_hash": ""
   },
   "src/screens/settings/naviload.tsx": {
-    "mtime": 1791978009.6108992,
-    "seen": 1798136294.8100836,
-    "ast_hash": "3e2739c023b13e853ef60eb541c184f2",
+    "mtime": 1798573857.9412203,
+    "seen": 1798575798.7055175,
+    "ast_hash": "ba4f9133c040a6b3970a69f16a7ebc08",
     "semantic_hash": ""
   },
   "src/screens/settings/storage.tsx": {
-    "mtime": 1792502970.465234,
-    "seen": 1798136294.8100846,
-    "ast_hash": "596621a367d993fdf6f6e3a14c753213",
+    "mtime": 1798574611.7714462,
+    "seen": 1798575798.7055194,
+    "ast_hash": "af2bc857fbe652b3a95ae8f57749b932",
     "semantic_hash": ""
   },
   "src/screens/settings/transfer-review.tsx": {
@@ -1452,15 +1452,15 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1798144502.0041811,
-    "seen": 1798255689.718833,
-    "ast_hash": "7810c0e3089169a8dbfcffeb4d226c6c",
+    "mtime": 1798661563.3501346,
+    "seen": 1798714770.5048244,
+    "ast_hash": "a2d4015cba4a13b970346aac29f772ed",
     "semantic_hash": ""
   },
   "pnpm-workspace.yaml": {
-    "mtime": 1791451090.9621692,
-    "seen": 1798136294.8101492,
-    "ast_hash": "b3ced8e4a81783c1a12393cec9ea0837",
+    "mtime": 1798576811.5692322,
+    "seen": 1798577066.7195418,
+    "ast_hash": "acf4505045cb1eb086979a3779863276",
     "semantic_hash": ""
   },
   "skills/system/run-workflow/SKILL.md": {
@@ -1824,9 +1824,9 @@
     "semantic_hash": ""
   },
   "src/screens/settings/remote.tsx": {
-    "mtime": 1798255562.8415241,
-    "seen": 1798255689.7184823,
-    "ast_hash": "758fc4e09d6faf720bd554b0a30f6e07",
+    "mtime": 1798574273.2743082,
+    "seen": 1798575798.7055182,
+    "ast_hash": "7be9fb784650001c1259598b981f0dad",
     "semantic_hash": ""
   },
   "src/stores/sonder-remote.ts": {
@@ -1845,6 +1845,192 @@
     "mtime": 1798257669.6226301,
     "seen": 1798257681.6934857,
     "ast_hash": "591193fecb4141b8530141db2a6d817b",
+    "semantic_hash": ""
+  },
+  "__tests__/switch.test.tsx": {
+    "mtime": 1798569588.963051,
+    "seen": 1798569592.027804,
+    "ast_hash": "24ea24edf8519d74bf33045ce16a1ac7",
+    "semantic_hash": ""
+  },
+  "src/components/switch.tsx": {
+    "mtime": 1798569588.951051,
+    "seen": 1798569592.0278747,
+    "ast_hash": "7a57b1347f592d0f533136d237d8a784",
+    "semantic_hash": ""
+  },
+  "__tests__/audioOutputs.test.ts": {
+    "mtime": 1798625222.0257263,
+    "seen": 1798625228.7260592,
+    "ast_hash": "8b75482b061b749c0596ce82a47710a7",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/java/dev/dablulite/sonder/AudioOutputsModule.kt": {
+    "mtime": 1798577039.588837,
+    "seen": 1798577066.7193449,
+    "ast_hash": "8871ff81cf3a7bc5ac90c62c1f18a065",
+    "semantic_hash": ""
+  },
+  "src/hooks/useAudioOutputs.ts": {
+    "mtime": 1798625221.9958,
+    "seen": 1798625228.7262113,
+    "ast_hash": "2c71b3b4ac1d1849d652ce62adc68051",
+    "semantic_hash": ""
+  },
+  "src/utils/audioOutputs.ts": {
+    "mtime": 1798625222.0117264,
+    "seen": 1798625228.72632,
+    "ast_hash": "abe4ab3e3a5ce45590f7c14a9671bd00",
+    "semantic_hash": ""
+  },
+  "__tests__/cast-handoff.test.ts": {
+    "mtime": 1798577062.9477806,
+    "seen": 1798577066.719316,
+    "ast_hash": "910cd546cc04befc9150915cfeda5c41",
+    "semantic_hash": ""
+  },
+  "brag-output/composition/.hyperframes/video-state.json": {
+    "mtime": 1798651414.8160927,
+    "seen": 1798714770.5045238,
+    "ast_hash": "fe0cb32cea03f7beb275d988ad00314c",
+    "semantic_hash": ""
+  },
+  "brag-output/composition/gsap.min.js": {
+    "mtime": 1798651287.499409,
+    "seen": 1798651381.4174914,
+    "ast_hash": "5e6e6cba1d2eabb40740bdc12f736a3c",
+    "semantic_hash": ""
+  },
+  "brag-output/brag-plan.md": {
+    "mtime": 1798651318.5151365,
+    "seen": 1798651381.4177835,
+    "ast_hash": "60b535d7acf496f7cdbd49cd296b7c96",
+    "semantic_hash": ""
+  },
+  "brag-output/composition-brief.md": {
+    "mtime": 1798651318.5157583,
+    "seen": 1798651381.4177856,
+    "ast_hash": "8498844dec4c7788c623b34ba5e7ba2b",
+    "semantic_hash": ""
+  },
+  "brag-output/composition/index.html": {
+    "mtime": 1798651392.793772,
+    "seen": 1798651400.4192607,
+    "ast_hash": "bb3a235ec75a0b535299aed7e1da598a",
+    "semantic_hash": ""
+  },
+  "brag-output/share-copy.txt": {
+    "mtime": 1798651318.515956,
+    "seen": 1798651381.4177887,
+    "ast_hash": "9ce44d17598ac3c8bf73205f93756410",
+    "semantic_hash": ""
+  },
+  "brag-output/composition/album.svg": {
+    "mtime": 1798651374.3450456,
+    "seen": 1798651381.4178658,
+    "ast_hash": "fd16188402d7b5e572d86b8870dfea42",
+    "semantic_hash": ""
+  },
+  "brag-output/composition/sonder-logo-dark.svg": {
+    "mtime": 1798651302.418555,
+    "seen": 1798651381.4178672,
+    "ast_hash": "8edc39e9a659da0556f7159da00089f9",
+    "semantic_hash": ""
+  },
+  "brag-output/composition/sonder-wordmark-dark.svg": {
+    "mtime": 1798651302.418555,
+    "seen": 1798651381.4178686,
+    "ast_hash": "753c167f2d17b2dd7c32f476384ba376",
+    "semantic_hash": ""
+  },
+  "brag-output/composition/mix.wav": {
+    "mtime": 1798651302.5455563,
+    "seen": 1798651381.4178798,
+    "ast_hash": "af0461c287079e23aea349954df1204a",
+    "semantic_hash": ""
+  },
+  "brag-output/composition/.hyperframes/artifacts/checks/7cdad783-cdb0-4e6a-8f67-d277bb9edcce.json": {
+    "mtime": 1798651378.834299,
+    "seen": 1798651400.4185412,
+    "ast_hash": "9ada4f7da58e2687385e69bead281857",
+    "semantic_hash": ""
+  },
+  "__tests__/audio-enhancement-settings.test.tsx": {
+    "mtime": 1798661510.9012988,
+    "seen": 1798714770.5044115,
+    "ast_hash": "09c6250403dc8155674b542e11bc45ca",
+    "semantic_hash": ""
+  },
+  "brag-output/composition/.hyperframes/artifacts/checks/950f761f-c221-44bd-a419-18148c381817.json": {
+    "mtime": 1798651399.7425013,
+    "seen": 1798714770.5045202,
+    "ast_hash": "123c9060596fa1ada9d9134f82ca9f1c",
+    "semantic_hash": ""
+  },
+  "brag-output/composition/.hyperframes/cache/check.json": {
+    "mtime": 1798651399.813502,
+    "seen": 1798714770.504522,
+    "ast_hash": "f2f6bcd703cb923fab2705d9b19036f1",
+    "semantic_hash": ""
+  },
+  "scripts/prepare-audio.cjs": {
+    "mtime": 1798661403.8724058,
+    "seen": 1798714770.5045464,
+    "ast_hash": "357a136f89d2a3a632b5c8e45ef0faf6",
+    "semantic_hash": ""
+  },
+  "src/utils/audioEnhancement.ts": {
+    "mtime": 1798661327.2737665,
+    "seen": 1798714770.5047708,
+    "ast_hash": "004e18d1c39ccb6153c0a2e2e24dd384",
+    "semantic_hash": ""
+  },
+  "brag-output-2026-12-30-223957/share-copy.txt": {
+    "mtime": 1798663341.2997189,
+    "seen": 1798714770.5048258,
+    "ast_hash": "14299cdc05cf03952c6a214ec9f0ae94",
+    "semantic_hash": ""
+  },
+  "brag-output-2026-12-30-223957/cover-captioned.jpg": {
+    "mtime": 1798665386.523325,
+    "seen": 1798714770.5049288,
+    "ast_hash": "676183652e3b2d85e277fedfc53fbcfb",
+    "semantic_hash": ""
+  },
+  "brag-output-2026-12-30-223957/cover.jpg": {
+    "mtime": 1798663353.1537528,
+    "seen": 1798714770.5049305,
+    "ast_hash": "9d364438fb1aef6670f3a3a27d9094a9",
+    "semantic_hash": ""
+  },
+  "brag-output/brag.jpg": {
+    "mtime": 1798651423.8365815,
+    "seen": 1798714770.5049322,
+    "ast_hash": "1ea751742425d89885882cabec32210d",
+    "semantic_hash": ""
+  },
+  "brag-output-2026-12-30-223957/sonder-captioned.mp4": {
+    "mtime": 1798665380.0672772,
+    "seen": 1798714770.5049496,
+    "ast_hash": "0372d9d542d70195eebedd65d2ab50c3",
+    "semantic_hash": ""
+  },
+  "brag-output-2026-12-30-223957/sonder-reel.mp4": {
+    "mtime": 1798663347.662732,
+    "seen": 1798714770.5049508,
+    "ast_hash": "b7c3384f9ad1fb679e3751a412ade051",
+    "semantic_hash": ""
+  },
+  "brag-output/brag.mp4": {
+    "mtime": 1798651426.55476,
+    "seen": 1798714770.5049527,
+    "ast_hash": "3268a3d796e4597ccf2b86d4237f1b03",
+    "semantic_hash": ""
+  },
+  "brag-output/sonder-silent.mp4": {
+    "mtime": 1798651426.683286,
+    "seen": 1798714770.5049555,
+    "ast_hash": "085861987b262b109cfc2faf80088c88",
     "semantic_hash": ""
   }
 }

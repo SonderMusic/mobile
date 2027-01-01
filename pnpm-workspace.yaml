@@ -7,6 +7,7 @@ onlyBuiltDependencies:
   - "@dablulite/rn-audio-stream@https://codeload.github.com/DaBluLite/rn-audio-stream/tar.gz/1fc551041b1c1be7b6fc7ec7ea59e93f28dbfb8d"
 
 patchedDependencies:
+  '@dablulite/rn-audio-stream': patches/rn-audio-stream.patch
   react-native-track-player@4.1.2: patches/react-native-track-player@4.1.2.patch
 
 trustPolicy: no-downgrade

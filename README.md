@@ -36,7 +36,7 @@ Sonder Mobile uses TypeScript, React 19, and React Native 0.87, with React Navig
 ### Prerequisites
 
 - Node.js **22.11.0 or newer**.
-- pnpm. The repository’s pnpm configuration applies a patch to `react-native-track-player`.
+- pnpm and Git. The pnpm configuration patches `react-native-track-player` and `@dablulite/rn-audio-stream`.
 - A working [React Native development environment](https://reactnative.dev/docs/set-up-your-environment).
 - Android Studio and the Android SDK for Android development.
 - macOS, Xcode, Ruby/Bundler, and CocoaPods for iOS development.
@@ -49,7 +49,9 @@ From the repository root:
 pnpm install
 ```
 
-Installation also needs access to the Git-hosted `@dablulite/rn-audio-stream` dependency at `git.dablulite.dev`.
+The first Android build or iOS pod install needs GitHub access. Both run `scripts/prepare-audio.cjs` to prepare a pinned KotlinAudio or SwiftAudioEx dependency with the native audio enhancer. Generated sources are cached by content under `node_modules/.cache/sonder-audio`. No sibling checkout is required. After changing the player patch, reinstall with pnpm, run pod install on iOS and rebuild the native app.
+
+**Settings → Playback → Lossy Audio Enhancer** is off by default. Adaptive mode adjusts processing to the stream. Subtle, Balanced and Strong set fixed strengths. Bit-Perfect Playback takes priority. Cast receivers and streams with lossless or unidentified codecs bypass the effect. The iOS adapter is experimental.
 
 For iOS, install the Ruby dependencies from the repository root, then install pods from `ios/`:
 

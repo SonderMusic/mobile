@@ -4,10 +4,11 @@ import { useWindowDimensions } from 'react-native';
 import { useAppTheme, type ThemeOption } from '../src/contexts/theme-context';
 import AppearanceSettingsScreen from '../src/screens/settings/appearance';
 
+jest.mock('../src/components/touchable-scale', () => 'Pressable');
+jest.mock('react-native-reanimated', () => ({ View: 'AnimatedView' }));
 jest.mock('react-native', () => ({
   Pressable: 'Pressable',
   ScrollView: 'ScrollView',
-  Switch: 'Switch',
   View: 'View',
   StyleSheet: { create: (styles: unknown) => styles },
   useWindowDimensions: jest.fn(),
@@ -219,9 +220,9 @@ it('reflects an enabled pure black preference', async () => {
     checked: true,
     disabled: false,
   });
-  const toggleSwitch = renderer.root.findByType('Switch' as React.ElementType);
-  expect(toggleSwitch.props.value).toBe(true);
-  await act(() => toggleSwitch.props.onValueChange(false));
+  const toggleSwitch = renderer.root.findByProps({ accessible: false, accessibilityRole: 'switch' });
+  expect(toggleSwitch.props.accessibilityState.checked).toBe(true);
+  await act(() => toggleSwitch.props.onPress());
   expect(setPureBlack).toHaveBeenCalledWith(false);
 });
 

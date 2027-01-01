@@ -28,6 +28,11 @@ import com.facebook.react.bridge.*
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.util.concurrent.atomic.AtomicBoolean
 
+internal fun Context.hasBluetoothConnectPermission(): Boolean =
+    Build.VERSION.SDK_INT < 31 || ContextCompat.checkSelfPermission(
+        this, android.Manifest.permission.BLUETOOTH_CONNECT
+    ) == PackageManager.PERMISSION_GRANTED
+
 class SystemUiModule(reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
     companion object {
@@ -103,18 +108,13 @@ class SystemUiModule(reactContext: ReactApplicationContext) :
     }
 
     private fun readBluetoothState(): Boolean {
-        val adapter = BluetoothAdapter.getDefaultAdapter()
-        if (adapter == null || !adapter.isEnabled) return false
-        // "Music over Bluetooth": A2DP plus LE Audio / Hearing Aid, since some
-        // headsets only ever bring up a music profile.
-        if (adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED) return true
-        if (Build.VERSION.SDK_INT >= 33 &&
-            adapter.getProfileConnectionState(22 /* LE_AUDIO */) == BluetoothProfile.STATE_CONNECTED
-        ) return true
-        if (Build.VERSION.SDK_INT >= 31 &&
-            adapter.getProfileConnectionState(BluetoothProfile.HEARING_AID) == BluetoothProfile.STATE_CONNECTED
-        ) return true
-        return false
+        if (!reactApplicationContext.hasBluetoothConnectPermission()) return false
+        return try {
+            val adapter = BluetoothAdapter.getDefaultAdapter() ?: return false
+            adapter.isEnabled && isMusicProfileConnected(adapter)
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     @ReactMethod
@@ -292,9 +292,7 @@ class SystemUiModule(reactContext: ReactApplicationContext) :
                 promise.resolve(out)
                 return
             }
-            val hasPermission = Build.VERSION.SDK_INT < 31 || ContextCompat.checkSelfPermission(
-                reactApplicationContext, android.Manifest.permission.BLUETOOTH_CONNECT
-            ) == PackageManager.PERMISSION_GRANTED
+            val hasPermission = reactApplicationContext.hasBluetoothConnectPermission()
             out.putBoolean("enabled", runCatching { adapter.isEnabled }.getOrDefault(false))
             out.putBoolean("hasPermission", hasPermission)
 
@@ -434,9 +432,7 @@ class SystemUiModule(reactContext: ReactApplicationContext) :
             }
         }
 
-        if (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(
-                reactApplicationContext, android.Manifest.permission.BLUETOOTH_CONNECT
-            ) != PackageManager.PERMISSION_GRANTED) {
+        if (!reactApplicationContext.hasBluetoothConnectPermission()) {
             promise.reject("NO_PERM", "BLUETOOTH_CONNECT permission not granted")
             return
         }

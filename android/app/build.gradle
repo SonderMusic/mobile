@@ -81,6 +81,7 @@ android {
     namespace "dev.dablulite.sonder"
     defaultConfig {
         applicationId "dev.dablulite.sonder"
+        resValue "string", "cast_receiver_id", providers.gradleProperty("SONDER_CAST_RECEIVER_ID").getOrElse("CC1AD845")
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
@@ -123,6 +124,7 @@ android {
 }
 
 dependencies {
+    implementation project(':sonderAudio')
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
     implementation("androidx.core:core-splashscreen:1.0.1")

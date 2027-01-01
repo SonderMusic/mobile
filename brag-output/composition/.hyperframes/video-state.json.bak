@@ -1,0 +1,286 @@
+{
+  "version": 1,
+  "historyId": "aecce575-d144-45c4-9cf7-36350b9fd90b",
+  "currentRevision": "67ab2f79-eed1-484e-948b-ab397d4d2e64",
+  "pendingChanges": false,
+  "files": {
+    "InstrumentSans-Bold.ttf": {
+      "hash": "444f85bf1c4b0e1ce1ca624f6be54bcd832207714ccaf4ea99ee531341683bdf",
+      "content": "/home/dablulite/.cache/hyperframes/history/aecce575-d144-45c4-9cf7-36350b9fd90b/blobs/44/444f85bf1c4b0e1ce1ca624f6be54bcd832207714ccaf4ea99ee531341683bdf"
+    },
+    "JetBrainsMono-Medium.ttf": {
+      "hash": "23d57b8a635d023c3717a9c7ac1721199d0f8c6fe4b06d4d5ba3af2170fcbaa2",
+      "content": "/home/dablulite/.cache/hyperframes/history/aecce575-d144-45c4-9cf7-36350b9fd90b/blobs/23/23d57b8a635d023c3717a9c7ac1721199d0f8c6fe4b06d4d5ba3af2170fcbaa2"
+    },
+    "Unbounded-Bold.ttf": {
+      "hash": "a9f663beb8f7e99e94e61a775c742486a09f53fe7f90e1af7997ee317b199f66",
+      "content": "/home/dablulite/.cache/hyperframes/history/aecce575-d144-45c4-9cf7-36350b9fd90b/blobs/a9/a9f663beb8f7e99e94e61a775c742486a09f53fe7f90e1af7997ee317b199f66"
+    },
+    "album.svg": {
+      "hash": "e416b171c23c620054c3eb8505a1765cb6ea6de891503f6efc33f2cb160e75c7",
+      "content": "/home/dablulite/.cache/hyperframes/history/aecce575-d144-45c4-9cf7-36350b9fd90b/blobs/e4/e416b171c23c620054c3eb8505a1765cb6ea6de891503f6efc33f2cb160e75c7"
+    },
+    "gsap.min.js": {
+      "hash": "96c01b81f44a3290e2b4532f55e2c9534b2adc43273a19f3756b2cb41f0fd0b6",
+      "content": "/home/dablulite/.cache/hyperframes/history/aecce575-d144-45c4-9cf7-36350b9fd90b/blobs/96/96c01b81f44a3290e2b4532f55e2c9534b2adc43273a19f3756b2cb41f0fd0b6"
+    },
+    "index.html": {
+      "hash": "f0ab210c9f379097f00845d2c13048c2447ba27bc4e35813f9e5d5c1dc30a6d7",
+      "content": "/home/dablulite/.cache/hyperframes/history/aecce575-d144-45c4-9cf7-36350b9fd90b/blobs/f0/f0ab210c9f379097f00845d2c13048c2447ba27bc4e35813f9e5d5c1dc30a6d7"
+    },
+    "sonder-logo-dark.svg": {
+      "hash": "011241a93e62be86e278f7d1de832b68ea0671e1ba0e62e7e923d82a71f6f3b3",
+      "content": "/home/dablulite/.cache/hyperframes/history/aecce575-d144-45c4-9cf7-36350b9fd90b/blobs/01/011241a93e62be86e278f7d1de832b68ea0671e1ba0e62e7e923d82a71f6f3b3"
+    },
+    "sonder-wordmark-dark.svg": {
+      "hash": "260b3636c32f0187618a17ac394462ed85b5b2601ecbe40f4657ad3a8a85e549",
+      "content": "/home/dablulite/.cache/hyperframes/history/aecce575-d144-45c4-9cf7-36350b9fd90b/blobs/26/260b3636c32f0187618a17ac394462ed85b5b2601ecbe40f4657ad3a8a85e549"
+    },
+    "mix.wav": {
+      "hash": "8be9f8e7fb821107d9e36996746a0d2c88c61d2ff9085fbd0d13eb929eb7e335",
+      "content": "/home/dablulite/.cache/hyperframes/history/aecce575-d144-45c4-9cf7-36350b9fd90b/blobs/8b/8be9f8e7fb821107d9e36996746a0d2c88c61d2ff9085fbd0d13eb929eb7e335"
+    }
+  },
+  "revisions": {
+    "67ab2f79-eed1-484e-948b-ab397d4d2e64": {
+      "actor": {
+        "kind": "outside",
+        "name": "Outside"
+      },
+      "label": "Changed outside the app",
+      "startedAt": 1798651394382,
+      "endedAt": 1798651394383,
+      "files": {
+        "index.html": {
+          "before": "/home/dablulite/.cache/hyperframes/history/aecce575-d144-45c4-9cf7-36350b9fd90b/blobs/24/24ae7f6999b3263565732619910db6cdfef374ee490bbc1c5da08f5968cb25aa",
+          "after": "/home/dablulite/.cache/hyperframes/history/aecce575-d144-45c4-9cf7-36350b9fd90b/blobs/f0/f0ab210c9f379097f00845d2c13048c2447ba27bc4e35813f9e5d5c1dc30a6d7"
+        }
+      }
+    }
+  },
+  "checks": {
+    "latest": {
+      "revision": "67ab2f79-eed1-484e-948b-ab397d4d2e64",
+      "id": "950f761f-c221-44bd-a419-18148c381817"
+    },
+    "revisions": {
+      "67ab2f79-eed1-484e-948b-ab397d4d2e64": [
+        {
+          "id": "950f761f-c221-44bd-a419-18148c381817",
+          "scope": "project",
+          "report": "/home/dablulite/Projects/SonderMobile/brag-output/composition/.hyperframes/artifacts/checks/950f761f-c221-44bd-a419-18148c381817.json",
+          "metadata": {
+            "ok": true,
+            "browserSkipped": false,
+            "options": {
+              "samples": 9,
+              "atTransitions": false,
+              "maxIssues": 80,
+              "collapseStatic": true,
+              "tolerance": 2,
+              "timeout": 45000,
+              "cache": true,
+              "contrast": true,
+              "craft": true,
+              "faces": true,
+              "strict": false,
+              "snapshots": false,
+              "safeZones": [
+                "tiktok",
+                "reels",
+                "shorts"
+              ],
+              "browserGpuMode": "auto",
+              "includeUnmounted": false
+            }
+          },
+          "createdAt": 1798651399750,
+          "contentHash": "9da60533c64c7b31e03c09cf4057bcac9822a804d8b67c7ab25c165126f20c61",
+          "revision": "67ab2f79-eed1-484e-948b-ab397d4d2e64",
+          "inputFingerprint": "d68a96a47ed9780e76c5112ecfbd90e22d4fc7cb2c509178430003ca6db4b430",
+          "inputScope": "local-project-files",
+          "attribution": "recorded-revision"
+        }
+      ]
+    },
+    "unversioned": [
+      {
+        "id": "7cdad783-cdb0-4e6a-8f67-d277bb9edcce",
+        "scope": "project",
+        "report": "/home/dablulite/Projects/SonderMobile/brag-output/composition/.hyperframes/artifacts/checks/7cdad783-cdb0-4e6a-8f67-d277bb9edcce.json",
+        "metadata": {
+          "ok": false,
+          "browserSkipped": false,
+          "options": {
+            "samples": 9,
+            "atTransitions": false,
+            "maxIssues": 80,
+            "collapseStatic": true,
+            "tolerance": 2,
+            "timeout": 45000,
+            "cache": true,
+            "contrast": true,
+            "craft": true,
+            "faces": true,
+            "strict": false,
+            "snapshots": false,
+            "safeZones": [
+              "tiktok",
+              "reels",
+              "shorts"
+            ],
+            "browserGpuMode": "auto",
+            "includeUnmounted": false
+          }
+        },
+        "createdAt": 1798651378839,
+        "contentHash": "ac3734afdf06d57f0b7aaf428b35445cc69ac1e53d270052ea493bfb25e3f796",
+        "revision": null,
+        "inputFingerprint": "9547103716612fb9d22c8116e298c6a8160504af19d0840d66087c9c88cfd957",
+        "inputScope": "local-project-files",
+        "attribution": "unversioned"
+      }
+    ]
+  },
+  "snapshots": {
+    "latest": {
+      "revision": null,
+      "id": "a8ec04cc-4556-4a5e-ad08-d4751ac0f584-5"
+    },
+    "revisions": {},
+    "unversioned": [
+      {
+        "scope": "full",
+        "id": "a8ec04cc-4556-4a5e-ad08-d4751ac0f584-0",
+        "image": "/tmp/sonsnap/frame-00-at-2s.png",
+        "time": 2,
+        "metadata": {
+          "width": 1080,
+          "height": 1920,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798651382420,
+        "contentHash": "ade15e2e024e7fab813a907760bf1e60eb0619a7d04242a01ad1adbb8ac8d0ac",
+        "revision": null,
+        "inputFingerprint": "9547103716612fb9d22c8116e298c6a8160504af19d0840d66087c9c88cfd957",
+        "inputScope": "local-project-files",
+        "attribution": "unversioned"
+      },
+      {
+        "scope": "full",
+        "id": "a8ec04cc-4556-4a5e-ad08-d4751ac0f584-1",
+        "image": "/tmp/sonsnap/frame-01-at-5s.png",
+        "time": 5,
+        "metadata": {
+          "width": 1080,
+          "height": 1920,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798651382420,
+        "contentHash": "9baef909e02a86c93925e2223399982b19ce378a4e43a0d1d46f22b02709d582",
+        "revision": null,
+        "inputFingerprint": "9547103716612fb9d22c8116e298c6a8160504af19d0840d66087c9c88cfd957",
+        "inputScope": "local-project-files",
+        "attribution": "unversioned"
+      },
+      {
+        "scope": "full",
+        "id": "a8ec04cc-4556-4a5e-ad08-d4751ac0f584-2",
+        "image": "/tmp/sonsnap/frame-02-at-9s.png",
+        "time": 9,
+        "metadata": {
+          "width": 1080,
+          "height": 1920,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798651382420,
+        "contentHash": "217fb0938052dde2e934f21f948c51fe29c3386da6328172a57279ea3dce3fc4",
+        "revision": null,
+        "inputFingerprint": "9547103716612fb9d22c8116e298c6a8160504af19d0840d66087c9c88cfd957",
+        "inputScope": "local-project-files",
+        "attribution": "unversioned"
+      },
+      {
+        "scope": "full",
+        "id": "a8ec04cc-4556-4a5e-ad08-d4751ac0f584-3",
+        "image": "/tmp/sonsnap/frame-03-at-12s.png",
+        "time": 12,
+        "metadata": {
+          "width": 1080,
+          "height": 1920,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798651382420,
+        "contentHash": "446b58c8f21d336fc4619c1455934a0a5c08bed3848761ac6cedb2a22fc32392",
+        "revision": null,
+        "inputFingerprint": "9547103716612fb9d22c8116e298c6a8160504af19d0840d66087c9c88cfd957",
+        "inputScope": "local-project-files",
+        "attribution": "unversioned"
+      },
+      {
+        "scope": "full",
+        "id": "a8ec04cc-4556-4a5e-ad08-d4751ac0f584-4",
+        "image": "/tmp/sonsnap/frame-04-at-16s.png",
+        "time": 16,
+        "metadata": {
+          "width": 1080,
+          "height": 1920,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798651382420,
+        "contentHash": "3fa856471ae43297fdb4a94716948755f298c65e7e076758aa3edbde4897cc2e",
+        "revision": null,
+        "inputFingerprint": "9547103716612fb9d22c8116e298c6a8160504af19d0840d66087c9c88cfd957",
+        "inputScope": "local-project-files",
+        "attribution": "unversioned"
+      },
+      {
+        "scope": "full",
+        "id": "a8ec04cc-4556-4a5e-ad08-d4751ac0f584-5",
+        "image": "/tmp/sonsnap/frame-05-at-17.22s.png",
+        "time": 17.22,
+        "metadata": {
+          "width": 1080,
+          "height": 1920,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798651382420,
+        "contentHash": "9e5e51d3affbf0734a07051cc36ea1fcdb9338d70e06ba98994a6bc9a539d171",
+        "revision": null,
+        "inputFingerprint": "9547103716612fb9d22c8116e298c6a8160504af19d0840d66087c9c88cfd957",
+        "inputScope": "local-project-files",
+        "attribution": "unversioned"
+      }
+    ]
+  },
+  "renders": {
+    "latest": {
+      "id": "79fad3b8-aed5-43cd-a7c0-939c2d3400d2",
+      "completedAt": 1798651414800,
+      "output": "/home/dablulite/Projects/SonderMobile/brag-output/brag.mp4",
+      "status": "completed",
+      "revision": "67ab2f79-eed1-484e-948b-ab397d4d2e64"
+    },
+    "retainedRevisions": [
+      "67ab2f79-eed1-484e-948b-ab397d4d2e64"
+    ]
+  }
+}

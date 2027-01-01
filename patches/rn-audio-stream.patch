@@ -1,0 +1,1243 @@
+diff --git a/lib/AudioPlayer.d.ts b/lib/AudioPlayer.d.ts
+index f08698f..999155f 100644
+--- a/lib/AudioPlayer.d.ts
++++ b/lib/AudioPlayer.d.ts
+@@ -6,6 +6,7 @@
+ import type { Track, PlayerState, RepeatMode, PlayerEvents, AudioPlayerOptions } from "./types";
+ import type { CastDevice, CastState, AudioPlayerOptionsWithCast } from "./types/cast";
+ import { CastEngine } from "./cast/CastEngine";
++import { type AudioEnhancement } from "./enhancement";
+ type EventListener<T> = (payload: T) => void;
+ type UnsubscribeFn = () => void;
+ export type AudioPlayerCacheOpts = Partial<import("./cache").CacheConfig & import("./cache").PrefetchConfig & {
+@@ -67,6 +68,8 @@ export declare class AudioPlayer {
+     } | undefined;
+     private _resolveTrackUrl;
+     private _maybePrefetchAround;
++    /** Replaces the settings on the shared local playback engine. */
++    setAudioEnhancement(options: AudioEnhancement): Promise<void>;
+     init(icon?: number): Promise<void>;
+     setQueue(tracks: Track[], startIndex?: number, autoPlay?: boolean): Promise<void>;
+     addToQueue(tracks: Track[]): Promise<void>;
+diff --git a/lib/AudioPlayer.js b/lib/AudioPlayer.js
+index dae5be6..4d721ec 100644
+--- a/lib/AudioPlayer.js
++++ b/lib/AudioPlayer.js
+@@ -44,8 +44,10 @@ exports.createCastAudioPlayer = createCastAudioPlayer;
+ const react_native_track_player_1 = __importStar(require("react-native-track-player"));
+ const QueueManager_1 = require("./utils/QueueManager");
+ const CastEngine_1 = require("./cast/CastEngine");
++const enhancement_1 = require("./enhancement");
+ const cache_1 = require("./cache");
+ const DEFAULT_OPTIONS = {
++    audioEnhancement: { enabled: false },
+     volume: 1.0,
+     rate: 1.0,
+     repeatMode: "off",
+@@ -72,7 +74,11 @@ class AudioPlayer {
+         this._useCast = false;
+         this._castOpts = null;
+         this._castDevicesSub = null;
+-        this._opts = { ...DEFAULT_OPTIONS, ...options };
++        this._opts = {
++            ...DEFAULT_OPTIONS,
++            ...options,
++            audioEnhancement: options.audioEnhancement ?? DEFAULT_OPTIONS.audioEnhancement,
++        };
+         this._queue = new QueueManager_1.QueueManager(this._opts.shuffle);
+         this._streamUrlProvider = options.streamUrlProvider;
+         const cOpts = options.cache;
+@@ -105,7 +111,18 @@ class AudioPlayer {
+         }
+         this._castEngine = new CastEngine_1.CastEngine({
+             headers: opts.headers ?? this._opts.headers,
+-            onCastStateChange: (s, d) => { opts.onCastStateChange?.(s, d); this._onCastStateChange(s, d); },
++            onCastStateChange: (s, d, resumed) => {
++                opts.onCastStateChange?.(s, d);
++                if (resumed) {
++                    this._useCast = true;
++                    this._stopProgressPolling();
++                    return react_native_track_player_1.default.pause().catch(() => {});
++                }
++                return this._onCastStateChange(s, d).catch(error => {
++                    opts.onCastSessionError?.(error);
++                    if (s === "connected") this.castEndSession(true).catch(() => {});
++                });
++            },
+             onSessionStart: opts.onCastSessionStart,
+             onSessionEnd: opts.onCastSessionEnd,
+             onSessionError: opts.onCastSessionError,
+@@ -182,7 +199,9 @@ class AudioPlayer {
+         }
+         catch { }
+         this._stopProgressPolling();
++        if (!this._castEngine?.client) return;
+         this._useCast = true;
++        this._updateState({ playbackState: "buffering" });
+         if (track && this._castEngine) {
+             if (this._queue.tracks.length > 1) {
+                 await this._castEngine.loadQueue(this._queue.tracks, this._queue.currentIndex, pos, this._toCastRepeatMode(this._state.repeatMode)).catch(() => this._castEngine.load(track, pos, true));
+@@ -190,7 +209,6 @@ class AudioPlayer {
+             else
+                 await this._castEngine.load(track, pos, true);
+         }
+-        this._updateState({ playbackState: "buffering" });
+     }
+     async _handoffToLocal() {
+         this._useCast = false;
+@@ -238,10 +256,16 @@ class AudioPlayer {
+                 void this._cacheMgr.streamAndCacheChunked(t.id, url);
+         }
+     }
++    /** Replaces the settings on the shared local playback engine. */
++    async setAudioEnhancement(options) {
++        await (0, enhancement_1.configureEnhancement)(options);
++        this._opts.audioEnhancement = { ...options };
++    }
+     async init(icon) {
+         if (this._initialized)
+             return;
+         await this._cacheMgr?.init();
++        await (0, enhancement_1.configureEnhancement)(this._opts.audioEnhancement);
+         try {
+             await react_native_track_player_1.default.setupPlayer({
+                 autoHandleInterruptions: true,
+@@ -671,6 +695,7 @@ class AudioPlayer {
+         this._castEngine = null;
+         this._useCast = false;
+         await react_native_track_player_1.default.stop();
++        await (0, enhancement_1.configureEnhancement)({ enabled: false });
+         this._queue.clear();
+         this._listeners = {};
+         this._initialized = false;
+@@ -969,10 +994,10 @@ class AudioPlayer {
+     }
+     _toCastRepeatMode(mode) {
+         switch (mode) {
+-            case "track": return "REPEAT_SINGLE";
+-            case "queue": return "REPEAT_ALL";
++            case "track": return "single";
++            case "queue": return "all";
+             case "off":
+-            default: return "REPEAT_OFF";
++            default: return "off";
+         }
+     }
+     _mapNativeState(state) {
+diff --git a/lib/cast/CastEngine.js b/lib/cast/CastEngine.js
+index d3f0dbc..6c02800 100644
+--- a/lib/cast/CastEngine.js
++++ b/lib/cast/CastEngine.js
+@@ -38,7 +38,7 @@ function buildCastUrl(track, headers) {
+     }
+ }
+ function trackToMediaInfo(track, headers) {
+-    const contentUrl = buildCastUrl(track, headers);
++    const contentUrl = track.metadata?.castUrl || buildCastUrl(track, headers);
+     const isLive = !!track.isLive;
+     // Infer contentType from URL extension fallback to audio/mpeg
+     const ext = contentUrl.split("?")[0].split(".").pop()?.toLowerCase() ?? "";
+@@ -48,23 +48,23 @@ function trackToMediaInfo(track, headers) {
+         m3u8: "application/x-mpegURL", mp4: "video/mp4",
+     };
+     const contentType = mimeMap[ext] ?? "audio/mpeg";
+-    const artwork = typeof track.artwork === "string" ? track.artwork : undefined;
++    const artwork = track.metadata?.castArtwork || track.artwork;
+     return {
+-        contentId: track.id,
++        contentId: contentUrl,
+         contentUrl,
+         contentType,
+-        streamDuration: isLive ? undefined : track.duration,
++        ...(!isLive && track.duration ? { streamDuration: track.duration } : {}),
+         streamType: isLive ? "live" : "buffered",
+         metadata: {
+             type: "musicTrack",
+             title: track.title ?? track.id,
+-            artist: track.artist,
+-            albumName: track.album,
+-            images: artwork ? [{ url: artwork }] : undefined,
++            ...(track.artist ? { artist: track.artist } : {}),
++            ...(track.album ? { albumTitle: track.album } : {}),
++            images: typeof artwork === "string" && /^https?:/i.test(artwork) ? [{ url: artwork }] : [],
+             // pass original track id for receiver customData correlation
+             trackId: track.id,
+         },
+-        customData: { trackId: track.id, ...(track.metadata ?? {}) },
++        customData: { trackId: track.id },
+     };
+ }
+ class CastEngine {
+@@ -106,7 +106,19 @@ class CastEngine {
+     }
+     async endSession(stopCasting = false) {
+         const GC = getGoogleCast();
+-        await GC.getSessionManager().endCurrentSession(stopCasting);
++        const manager = GC.getSessionManager();
++        if (!this._session) return manager.endCurrentSession(stopCasting);
++        let timer;
++        const ended = new Promise((resolve, reject) => {
++            this._ended = resolve;
++            timer = setTimeout(() => reject(new Error("Cast did not disconnect")), 10000);
++        });
++        try {
++            await Promise.all([ended, manager.endCurrentSession(stopCasting)]);
++        } finally {
++            clearTimeout(timer);
++            this._ended = null;
++        }
+     }
+     get castState() { return this._castState; }
+     get connectedDevice() { return this._connectedDevice; }
+@@ -125,18 +137,23 @@ class CastEngine {
+         });
+     }
+     /** Load full queue via queueData — preferred for gapless queue on receiver */
+-    async loadQueue(tracks, startIndex, position = 0, repeatMode = "REPEAT_OFF") {
++    async loadQueue(tracks, startIndex, position = 0, repeatMode = "off") {
+         if (!this._client)
+             throw new Error("CastEngine: no active RemoteMediaClient");
+-        const items = tracks.map((t, i) => ({
+-            media: trackToMediaInfo(t, this._headers),
++        // The receiver cannot read device-local files.
++        const playable = t => /^https?:/i.test(t.metadata?.castUrl || t.url);
++        if (!tracks[startIndex] || !playable(tracks[startIndex])) throw new Error("Track is only available on this phone");
++        startIndex = tracks.slice(0, startIndex).filter(playable).length;
++        const items = tracks.filter(playable).map(t => ({
++            mediaInfo: trackToMediaInfo(t, this._headers),
+             autoplay: true,
+-            startTime: i === startIndex ? position : 0,
++            startTime: 0,
+             preloadTime: 10,
+         }));
+         await this._client.loadMedia({
+             queueData: {
+-                name: "rn-audio-stream queue",
++                name: "Sonder",
++                startTime: position,
+                 items,
+                 startIndex,
+                 repeatMode,
+@@ -150,7 +167,7 @@ class CastEngine {
+             return false;
+         const status = await this._client.getMediaStatus?.().catch(() => null);
+         const items = status?.queueItems ?? [];
+-        const match = items.find((it) => it.media?.contentId === trackId || it.media?.customData?.trackId === trackId);
++        const match = items.find((it) => it.mediaInfo?.contentId === trackId || it.mediaInfo?.customData?.trackId === trackId);
+         if (match?.itemId != null && this._client.queueRemoveItem) {
+             await this._client.queueRemoveItem(match.itemId);
+             return true;
+@@ -176,7 +193,7 @@ class CastEngine {
+         const c = this._client;
+         if (c.queueInsertItem) {
+             for (const t of tracks)
+-                await c.queueInsertItem({ media: trackToMediaInfo(t, this._headers) });
++                await c.queueInsertItem({ mediaInfo: trackToMediaInfo(t, this._headers) });
+             return;
+         }
+         throw new Error("queueInsert not available");
+@@ -186,7 +203,7 @@ class CastEngine {
+             throw new Error("no client");
+         const c = this._client;
+         if (c.queueInsertItem) {
+-            await c.queueInsertItem({ media: trackToMediaInfo(track, this._headers) }, null);
++            await c.queueInsertItem({ mediaInfo: trackToMediaInfo(track, this._headers) }, null);
+             return;
+         }
+         throw new Error("queueInsert not available");
+@@ -207,39 +224,54 @@ class CastEngine {
+     _bindSessionEvents(onError) {
+         const GC = getGoogleCast();
+         const sm = GC.getSessionManager();
+-        this._subs.push(GC.onCastStateChanged((state) => {
+-            const mapped = CastEngine.mapCastState(state);
+-            this._castState = mapped;
+-            this._onCastStateChange?.(mapped, this._connectedDevice);
+-        }), sm.onSessionStarted(async (session) => {
++        const attach = async (session, resumed) => {
++            if (session.id && this._session?.id === session.id && this._client) return;
++            this._detachMediaListeners();
+             this._session = session;
+             this._client = session.client ?? session.getClient?.() ?? new (getGoogleCast().RemoteMediaClient ?? class {
+             })();
+             // Resolve actual RemoteMediaClient from native module if needed
+             try {
+                 const dev = await session.getCastDevice();
++                if (this._session !== session) return;
+                 this._connectedDevice = dev ? CastEngine.mapDevice(dev) : null;
+             }
+             catch {
+                 this._connectedDevice = null;
+             }
++            if (this._session !== session) return;
+             this._castState = "connected";
+             this._attachMediaListeners();
+-            this._onCastStateChange?.("connected", this._connectedDevice);
++            this._onCastStateChange?.("connected", this._connectedDevice, resumed);
+             if (this._connectedDevice)
+                 this._onSessionStart?.(this._connectedDevice);
+-        }), sm.onSessionEnded((_s, error) => {
++        };
++        sm.getCurrentCastSession().then(session => {
++            if (session && !this._session && !this._destroyed) attach(session, true);
++        }).catch(() => {});
++        this._subs.push(GC.onCastStateChanged((state) => {
++            const mapped = CastEngine.mapCastState(state);
++            // Session callbacks own handoffs. Discovery can report connected before a client exists.
++            if (mapped === "connected" || this._session) return;
++            this._castState = mapped;
++            this._onCastStateChange?.(mapped, this._connectedDevice);
++        }), sm.onSessionStarted(session => attach(session, false)),
++        sm.onSessionResumed(session => attach(session, true)),
++        sm.onSessionEnded((_s, error) => {
+             const wasConnected = this._castState === "connected";
+             this._detachMediaListeners();
+             this._client = null;
+             this._session = null;
+             this._connectedDevice = null;
+             this._castState = "not_connected";
+-            this._onCastStateChange?.("not_connected", null);
++            const restored = this._onCastStateChange?.("not_connected", null);
++            this._ended?.(restored);
+             this._onSessionEnd?.(wasConnected);
+             if (error)
+                 onError?.(new Error(error));
+         }), sm.onSessionStartFailed((_s, error) => {
++            this._castState = "not_connected";
++            this._onCastStateChange?.("not_connected", null);
+             onError?.(new Error(error));
+         }));
+     }
+@@ -253,21 +285,21 @@ class CastEngine {
+             const ps = CastEngine.mapPlayerState(status.playerState);
+             // idleReason FINISHED/ERROR should map to ended/error for isPlaying correctness
+             let playbackState = ps;
+-            if (ps === "idle" && status.idleReason === "FINISHED")
++            if (ps === "idle" && status.idleReason === "finished")
+                 playbackState = "ended";
+-            if (ps === "idle" && status.idleReason === "ERROR")
++            if (ps === "idle" && status.idleReason === "error")
+                 playbackState = "error";
+             this.onPlayerState?.({
+                 playbackState,
+-                position: status.streamPosition ?? 0,
++                ...(status.streamPosition != null ? { position: status.streamPosition } : {}),
+                 duration: status.mediaInfo?.streamDuration ?? status.streamDuration ?? status.mediaDuration ?? 0,
+                 buffered: 0,
+                 error: playbackState === "error" ? { code: "CAST_ERROR", message: status.idleReason ?? "Cast error" } : null,
+             });
+-            if (status.idleReason === "FINISHED")
++            if (status.idleReason === "finished")
+                 this.onQueueEnd?.();
+             // Detect track change via contentId
+-            const cid = status.mediaInfo?.contentId;
++            const cid = status.mediaInfo?.customData?.trackId ?? status.mediaInfo?.contentId;
+             if (cid)
+                 this.onTrackChange?.(cid);
+         }));
+@@ -292,6 +324,8 @@ class CastEngine {
+         return () => this._externalListeners[event]?.delete(listener);
+     }
+     destroy() {
++        this._destroyed = true;
++        this._session = null;
+         this._detachMediaListeners();
+         this._subs.forEach(s => s.remove());
+         this._subs = [];
+diff --git a/lib/enhancement.d.ts b/lib/enhancement.d.ts
+new file mode 100644
+index 0000000..f6768dc
+--- /dev/null
++++ b/lib/enhancement.d.ts
+@@ -0,0 +1,15 @@
++export type EnhancementMode = "adaptive" | "subtle" | "balanced" | "strong";
++export interface AudioEnhancement {
++    enabled: boolean;
++    /** Default adaptive. Fixed presets use 25%, 50% and 85% respectively. */
++    mode?: EnhancementMode;
++    /** Override the preset strength, in [0, 1], before adaptive scaling. */
++    strength?: number;
++    /** Only enhance recognized lossy codecs by default. */
++    lossyOnly?: boolean;
++    /** Force unmodified samples through this processor regardless of other settings. */
++    bitPerfect?: boolean;
++}
++export declare function isAudioEnhancementAvailable(): boolean;
++export declare function configureEnhancement(options: AudioEnhancement): Promise<void>;
++//# sourceMappingURL=enhancement.d.ts.map
+\ No newline at end of file
+diff --git a/lib/enhancement.js b/lib/enhancement.js
+new file mode 100644
+index 0000000..8b49ddd
+--- /dev/null
++++ b/lib/enhancement.js
+@@ -0,0 +1,25 @@
++"use strict";
++Object.defineProperty(exports, "__esModule", { value: true });
++exports.isAudioEnhancementAvailable = isAudioEnhancementAvailable;
++exports.configureEnhancement = configureEnhancement;
++const react_native_1 = require("react-native");
++const levels = { adaptive: 0.6, subtle: 0.25, balanced: 0.5, strong: 0.85 };
++function isAudioEnhancementAvailable() {
++    return typeof react_native_1.NativeModules?.RNASDSP?.configure === "function";
++}
++async function configureEnhancement(options) {
++    const { mode = "adaptive", enabled, bitPerfect = false, lossyOnly = true } = options;
++    const strength = options.strength ?? levels[mode];
++    if (!Object.prototype.hasOwnProperty.call(levels, mode) ||
++        !Number.isFinite(strength) || strength < 0 || strength > 1) {
++        throw new RangeError("Invalid enhancement mode or strength (expected 0 to 1)");
++    }
++    const level = enabled && !bitPerfect ? strength : 0;
++    if (!isAudioEnhancementAvailable()) {
++        if (level)
++            throw new Error("Audio enhancement requires the native RNASDSP adapter");
++        return;
++    }
++    await react_native_1.NativeModules.RNASDSP.configure(level, mode === "adaptive", lossyOnly);
++}
++//# sourceMappingURL=enhancement.js.map
+\ No newline at end of file
+diff --git a/lib/index.d.ts b/lib/index.d.ts
+index 04f4bc0..9ffe1d0 100644
+--- a/lib/index.d.ts
++++ b/lib/index.d.ts
+@@ -18,4 +18,6 @@ export { useAudioPlayer, useProgress, useQueue, usePlaybackControls, useRepeatSh
+ export { CastEngine } from "./cast/CastEngine";
+ export type { CastDevice, CastState, AudioPlayerOptionsWithCast } from "./types/cast";
+ export type { Track, PlayerState, PlaybackState, RepeatMode, PlayerError, PlayerEvents, AudioPlayerOptions, RemoteControlAction, } from "./types";
++export { isAudioEnhancementAvailable } from "./enhancement";
++export type { AudioEnhancement, EnhancementMode } from "./enhancement";
+ //# sourceMappingURL=index.d.ts.map
+\ No newline at end of file
+diff --git a/lib/index.js b/lib/index.js
+index 7d710ed..301f36f 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -15,7 +15,7 @@
+  * @packageDocumentation
+  */
+ Object.defineProperty(exports, "__esModule", { value: true });
+-exports.CastEngine = exports.useNowPlaying = exports.usePlaybackState = exports.useRepeatShuffle = exports.usePlaybackControls = exports.useQueue = exports.useProgress = exports.useAudioPlayer = exports.createCastAudioPlayer = exports.createAudioPlayer = exports.AudioPlayer = void 0;
++exports.isAudioEnhancementAvailable = exports.CastEngine = exports.useNowPlaying = exports.usePlaybackState = exports.useRepeatShuffle = exports.usePlaybackControls = exports.useQueue = exports.useProgress = exports.useAudioPlayer = exports.createCastAudioPlayer = exports.createAudioPlayer = exports.AudioPlayer = void 0;
+ // ── Core class & factory ──────────────────────────────────────────────────────
+ var AudioPlayer_1 = require("./AudioPlayer");
+ Object.defineProperty(exports, "AudioPlayer", { enumerable: true, get: function () { return AudioPlayer_1.AudioPlayer; } });
+@@ -32,4 +32,6 @@ Object.defineProperty(exports, "usePlaybackState", { enumerable: true, get: func
+ Object.defineProperty(exports, "useNowPlaying", { enumerable: true, get: function () { return hooks_1.useNowPlaying; } });
+ var CastEngine_1 = require("./cast/CastEngine");
+ Object.defineProperty(exports, "CastEngine", { enumerable: true, get: function () { return CastEngine_1.CastEngine; } });
++var enhancement_1 = require("./enhancement");
++Object.defineProperty(exports, "isAudioEnhancementAvailable", { enumerable: true, get: function () { return enhancement_1.isAudioEnhancementAvailable; } });
+ //# sourceMappingURL=index.js.map
+\ No newline at end of file
+diff --git a/lib/types/index.d.ts b/lib/types/index.d.ts
+index 5358a68..01fc7b3 100644
+--- a/lib/types/index.d.ts
++++ b/lib/types/index.d.ts
+@@ -172,6 +172,7 @@ export interface PlayerEvents {
+  * Options passed to `AudioPlayer` constructor or `createAudioPlayer()`.
+  */
+ export interface AudioPlayerOptions {
++    audioEnhancement?: import("../enhancement").AudioEnhancement;
+     /**
+      * Initial volume. Default `1.0`.
+      */
+diff --git a/native/android/CMakeLists.txt b/native/android/CMakeLists.txt
+new file mode 100644
+index 0000000..55f705c
+--- /dev/null
++++ b/native/android/CMakeLists.txt
+@@ -0,0 +1,5 @@
++cmake_minimum_required(VERSION 3.18)
++project(rnas LANGUAGES CXX)
++add_library(rnas SHARED dsp.cpp)
++target_compile_features(rnas PRIVATE cxx_std_17)
++target_link_options(rnas PRIVATE "-Wl,-z,max-page-size=16384")
+diff --git a/native/android/build.gradle b/native/android/build.gradle
+new file mode 100644
+index 0000000..534c7f0
+--- /dev/null
++++ b/native/android/build.gradle
+@@ -0,0 +1,28 @@
++apply plugin: 'com.android.library'
++if (!com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.startsWith('9.') || project.findProperty('android.builtInKotlin') == 'false') {
++    apply plugin: 'org.jetbrains.kotlin.android'
++}
++
++android {
++    namespace 'com.doublesymmetry.kotlinaudio'
++    compileSdk rootProject.ext.compileSdkVersion
++    ndkVersion rootProject.ext.ndkVersion
++    defaultConfig {
++        minSdk rootProject.ext.minSdkVersion
++        consumerProguardFiles 'consumer-rules.pro'
++    }
++    externalNativeBuild { cmake { path 'CMakeLists.txt' } }
++    compileOptions {
++        sourceCompatibility JavaVersion.VERSION_17
++        targetCompatibility JavaVersion.VERSION_17
++    }
++}
++dependencies {
++    implementation 'com.facebook.react:react-android'
++    implementation 'io.coil-kt:coil:2.2.0'
++    implementation 'androidx.media:media:1.6.0'
++    api 'com.google.android.exoplayer:exoplayer:2.19.0'
++    api 'com.google.android.exoplayer:extension-mediasession:2.19.0'
++    api 'com.jakewharton.timber:timber:5.0.1'
++}
++kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+diff --git a/native/android/consumer-rules.pro b/native/android/consumer-rules.pro
+new file mode 100644
+index 0000000..ef4de9b
+--- /dev/null
++++ b/native/android/consumer-rules.pro
+@@ -0,0 +1 @@
++-keep class dev.dablulite.audio.Dsp { *; }
+diff --git a/native/android/dsp.cpp b/native/android/dsp.cpp
+new file mode 100644
+index 0000000..d71afad
+--- /dev/null
++++ b/native/android/dsp.cpp
+@@ -0,0 +1,28 @@
++#include <jni.h>
++#include <new>
++#include "cpp/Enhancer.hpp"
++
++extern "C" JNIEXPORT void JNICALL Java_dev_dablulite_audio_Dsp_set(
++    JNIEnv*, jobject, jdouble strength, jboolean adaptive, jboolean lossyOnly) {
++    rnas::configure(strength, adaptive, lossyOnly);
++}
++
++extern "C" JNIEXPORT jint JNICALL Java_dev_dablulite_audio_Dsp_size(JNIEnv*, jobject) {
++    return sizeof(rnas::Enhancer);
++}
++
++extern "C" JNIEXPORT void JNICALL Java_dev_dablulite_audio_Dsp_process(
++    JNIEnv* env, jobject, jobject memory, jobject buffer, jint bytes, jint rate,
++    jint channels, jint bitrate, jboolean lossy, jboolean floating, jboolean reset) {
++    auto state = static_cast<rnas::Enhancer*>(env->GetDirectBufferAddress(memory));
++    auto data = env->GetDirectBufferAddress(buffer);
++    if (!data || !state || bytes > env->GetDirectBufferCapacity(buffer)) return;
++    if (reset) new (state) rnas::Enhancer(rate, channels, bitrate, lossy);
++    if (floating) {
++        auto p = static_cast<float*>(data);
++        state->process(p, channels == 2 ? p+1 : nullptr, channels, bytes / (4 * channels));
++    } else {
++        auto p = static_cast<int16_t*>(data);
++        state->process(p, channels == 2 ? p+1 : nullptr, channels, bytes / (2 * channels));
++    }
++}
+diff --git a/native/android/src/main/AndroidManifest.xml b/native/android/src/main/AndroidManifest.xml
+new file mode 100644
+index 0000000..94cbbcf
+--- /dev/null
++++ b/native/android/src/main/AndroidManifest.xml
+@@ -0,0 +1 @@
++<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
+diff --git a/native/android/src/main/java/dev/dablulite/audio/AudioFactory.kt b/native/android/src/main/java/dev/dablulite/audio/AudioFactory.kt
+new file mode 100644
+index 0000000..d6e7522
+--- /dev/null
++++ b/native/android/src/main/java/dev/dablulite/audio/AudioFactory.kt
+@@ -0,0 +1,113 @@
++@file:Suppress("DEPRECATION")
++package dev.dablulite.audio
++
++import android.content.Context
++import android.media.MediaFormat
++import android.os.Handler
++import com.facebook.react.ReactPackage
++import com.facebook.react.bridge.*
++import com.facebook.react.uimanager.ViewManager
++import com.google.android.exoplayer2.*
++import com.google.android.exoplayer2.audio.*
++import com.google.android.exoplayer2.mediacodec.MediaCodecSelector
++import java.nio.ByteBuffer
++import java.nio.ByteOrder
++
++private object Dsp {
++    init { System.loadLibrary("rnas") }
++    @Volatile var enabled = false
++    external fun set(strength: Double, adaptive: Boolean, lossyOnly: Boolean)
++    external fun size(): Int
++    external fun process(memory: ByteBuffer, data: ByteBuffer, bytes: Int, rate: Int,
++        channels: Int, bitrate: Int, lossy: Boolean, floating: Boolean, reset: Boolean)
++}
++
++class EnhancementPackage : ReactPackage {
++    override fun createNativeModules(context: ReactApplicationContext) = listOf(EnhancementModule(context))
++    override fun createViewManagers(context: ReactApplicationContext) = emptyList<ViewManager<*, *>>()
++}
++
++class EnhancementModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
++    override fun getName() = "RNASDSP"
++    @ReactMethod
++    fun configure(strength: Double, adaptive: Boolean, lossyOnly: Boolean, promise: Promise) {
++        Dsp.set(strength, adaptive, lossyOnly)
++        Dsp.enabled = strength > 0
++        promise.resolve(null)
++    }
++}
++
++class AudioFactory(context: Context) : DefaultRenderersFactory(context) {
++    override fun buildAudioRenderers(context: Context, mode: Int, selector: MediaCodecSelector,
++        fallback: Boolean, sink: AudioSink, handler: Handler, listener: AudioRendererEventListener,
++        out: ArrayList<Renderer>) {
++        val output = ProcessingSink(sink)
++        out.add(object : MediaCodecAudioRenderer(context, selector, fallback, handler, listener, output) {
++            override fun onOutputFormatChanged(format: Format, mediaFormat: MediaFormat?) {
++                super.onOutputFormatChanged(format, mediaFormat)
++                // The encoded format associated with this output, including gapless transitions.
++                output.source = format
++            }
++        })
++    }
++}
++
++private val lossyTypes = setOf("audio/mp4a-latm", "audio/aac", "audio/mpeg", "audio/mpeg-L1",
++    "audio/mpeg-L2", "audio/opus", "audio/vorbis", "audio/3gpp", "audio/amr-wb",
++    "audio/ac3", "audio/eac3", "audio/eac3-joc", "audio/ac4", "audio/vnd.dts",
++    "audio/g711-alaw", "audio/g711-mlaw", "audio/mha1", "audio/mhm1")
++
++private class ProcessingSink(sink: AudioSink) : ForwardingAudioSink(sink) {
++    private val memory = ByteBuffer.allocateDirect(Dsp.size())
++    private var scratch = ByteBuffer.allocateDirect(0)
++    private var pending = false
++    private var passing = false
++    private var restart = true
++    private var pcm: Format? = null
++    var source: Format? = null
++        set(value) { field = value; restart = true }
++
++    override fun configure(format: Format, size: Int, map: IntArray?) {
++        super.configure(format, size, map)
++        pcm = format.takeIf { it.sampleMimeType == "audio/raw" && it.channelCount in 1..2 &&
++            it.sampleRate > 0 && (it.pcmEncoding == C.ENCODING_PCM_16BIT || it.pcmEncoding == C.ENCODING_PCM_FLOAT) }
++        restart = true
++    }
++
++    override fun handleBuffer(input: ByteBuffer, timeUs: Long, count: Int): Boolean {
++        // MediaCodec output can be read-only. ExoPlayer retries partial writes
++        // with the same input. Keep the processed buffer until fully consumed.
++        if (passing || (!pending && !Dsp.enabled)) {
++            restart = true
++            passing = !super.handleBuffer(input, timeUs, count)
++            return !passing
++        }
++        if (!pending) {
++            val f = pcm ?: return super.handleBuffer(input, timeUs, count)
++            if (!input.hasRemaining()) return super.handleBuffer(input, timeUs, count)
++            if (scratch.capacity() < input.remaining())
++                scratch = ByteBuffer.allocateDirect(input.remaining()).order(ByteOrder.nativeOrder())
++            scratch.clear()
++            val position = input.position()
++            scratch.put(input)
++            input.position(position)
++            scratch.flip()
++            Dsp.process(memory, scratch, scratch.limit(), f.sampleRate, f.channelCount,
++                source?.bitrate ?: -1, source?.sampleMimeType in lossyTypes,
++                f.pcmEncoding == C.ENCODING_PCM_FLOAT, restart)
++            restart = false
++        }
++        val before = scratch.position()
++        pending = !super.handleBuffer(scratch, timeUs, count)
++        input.position(input.position() + scratch.position() - before)
++        return !pending
++    }
++
++    private fun discard() { passing = false; pending = false; restart = true }
++    override fun flush() { discard(); super.flush() }
++    override fun experimentalFlushWithoutAudioTrackRelease() {
++        discard()
++        super.experimentalFlushWithoutAudioTrackRelease()
++    }
++    override fun reset() { discard(); pcm = null; source = null; super.reset() }
++}
+diff --git a/native/cpp/ArtifactSuppressor.hpp b/native/cpp/ArtifactSuppressor.hpp
+new file mode 100644
+index 0000000..46a7653
+--- /dev/null
++++ b/native/cpp/ArtifactSuppressor.hpp
+@@ -0,0 +1,65 @@
++#pragma once
++#include <algorithm>
++#include <cmath>
++
++namespace rnas {
++// Flush inaudible filter tails before they enter slow subnormal arithmetic.
++// Keep the host audio thread's floating-point environment untouched.
++inline float flushTail(float value) {
++    return std::abs(value) < 1.e-16f ? 0.f : value;
++}
++// Parallel constant-Q bandpass filters. Estimate brief spectral outliers
++// relative to both the local masking floor and neighbouring bands.
++class ArtifactSuppressor {
++    struct Band {
++        float b, a1, a2;
++        float z1[2]{}, z2[2]{}, audio[2]{};
++        float fast = 0, floor = 0, cut = 0;
++    };
++    static constexpr int count = 7;
++    Band bands[count]{};
++    float attack, release, memory, smooth;
++public:
++    explicit ArtifactSuppressor(int rate) {
++        auto step = [rate](float ms) { return 1.f - std::exp(-1000.f / (rate * ms)); };
++        attack = step(.65f);
++        release = step(6);
++        memory = step(45);
++        smooth = step(1.2f);
++        float top = std::min(16500.f, .42f * rate);
++        for (int i = 0; i < count; ++i) {
++            float angle = 6.2831853f * top * std::exp2((i - count + 1) * .5f) / rate;
++            float alpha = std::sin(angle) / 8.f;
++            bands[i].b = alpha / (1 + alpha);
++            bands[i].a1 = -2 * std::cos(angle) / (1 + alpha);
++            bands[i].a2 = (1 - alpha) / (1 + alpha);
++        }
++    }
++
++    void process(float* x, int channels, float amount, float transient) {
++        for (auto& b : bands) {
++            float energy = 0;
++            for (int c = 0; c < channels; ++c) {
++                float y = b.b * x[c] + b.z1[c];
++                b.z1[c] = flushTail(b.z2[c] - b.a1 * y);
++                b.z2[c] = flushTail(-b.b * x[c] - b.a2 * y);
++                b.audio[c] = y;
++                energy = std::max(energy, y*y);
++            }
++            b.fast = flushTail(b.fast + (energy > b.fast ? attack : release) * (energy - b.fast));
++            b.floor = flushTail(b.floor + memory * (b.fast - b.floor));
++        }
++        for (int i = 1; i < count; ++i) {
++            auto& b = bands[i];
++            float nearby = bands[i-1].fast;
++            if (i+1 < count) nearby = std::max(nearby, bands[i+1].fast);
++            float mask = std::max(2.5f * nearby, 2.f * b.floor);
++            float outlier = std::max(0.f, (b.fast - mask) / (b.fast + 1.e-8f));
++            float target = outlier * (1.f - transient) * .65f;
++            b.cut = flushTail(b.cut + (target > b.cut ? smooth : release) * (target - b.cut));
++            for (int c = 0; c < channels; ++c)
++                x[c] -= amount * b.cut * b.audio[c];
++        }
++    }
++};
++}
+diff --git a/native/cpp/Enhancer.hpp b/native/cpp/Enhancer.hpp
+new file mode 100644
+index 0000000..ac00487
+--- /dev/null
++++ b/native/cpp/Enhancer.hpp
+@@ -0,0 +1,98 @@
++#pragma once
++#include <algorithm>
++#include <atomic>
++#include <cmath>
++#include <cstdint>
++#include "TruePeak.hpp"
++#include "ArtifactSuppressor.hpp"
++
++namespace rnas {
++// Publish all controls together. The render thread only reads once per buffer.
++inline std::atomic<int> controls{0};
++static_assert(std::atomic<int>::is_always_lock_free);
++inline void configure(double strength, bool adaptive, bool lossyOnly) {
++    const int level = std::isfinite(strength) ? int(std::clamp(strength, 0., 1.) * 10000 + .5) : 0;
++    controls.store(level | (adaptive ? 16384 : 0) | (lossyOnly ? 32768 : 0));
++}
++
++struct Enhancer {
++    struct Channel { float bass = 0, mid = 0, presence = 0; } channel[2];
++    float low, high, band, attack, release, smooth;
++    float fast = 0, slow = 0, brightness = 0, mix = 0;
++    TruePeak limiter;
++    ArtifactSuppressor suppressor;
++    int sampleRate;
++    bool lossy;
++    float quality;
++
++    Enhancer(int rate, int channels, int bitrate, bool compressed) :
++        limiter(rate), suppressor(rate), sampleRate(rate), lossy(compressed) {
++        auto coefficient = [rate](float hz) { return 1.f - std::exp(-6.2831853f * hz / rate); };
++        low = coefficient(140);
++        high = coefficient(std::min(5500.f, rate * .22f));
++        band = coefficient(std::min(1800.f, rate * .08f));
++        attack = coefficient(95);
++        release = coefficient(3);
++        smooth = coefficient(12);
++        // Unknown bitrate gets a moderate setting. Estimate per-channel budget.
++        quality = bitrate > 0 ? std::clamp(bitrate / (channels * 160000.f), 0.f, 1.f) : .55f;
++    }
++
++    // One instance per stream. Supports interleaved or planar mono/stereo.
++    template<class T>
++    void process(T* left, T* right, int stride, int frames) {
++        const int flags = controls.load();
++        float target = (flags & 16383) * .0001f;
++        if (!target || ((flags & 32768) && !lossy)) {
++            if (mix) {
++                limiter = TruePeak(sampleRate);
++                suppressor = ArtifactSuppressor(sampleRate);
++                channel[0] = channel[1] = {};
++                fast = slow = brightness = mix = 0;
++            }
++            return;
++        }
++        const bool adaptive = flags & 16384;
++        if (adaptive) target *= 1.f - .75f * quality;
++        constexpr float scale = sizeof(T) == 2 ? 32768.f : 1.f;
++        for (int i = 0; i < frames; ++i) {
++            float x[2], detail[2];
++            float peak = 0, treble = 0;
++            for (int c = 0; c < (right ? 2 : 1); ++c) {
++                auto& s = channel[c];
++                float v = (c ? right : left)[i * stride] / scale;
++                if (!std::isfinite(v)) v = 0;
++                v = flushTail(std::clamp(v, -8.f, 8.f));
++                x[c] = v;
++                s.bass = flushTail(s.bass + low * (v - s.bass));
++                s.mid = flushTail(s.mid + high * (v - s.mid));
++                s.presence = flushTail(s.presence + band * (v - s.presence));
++                float air = v - s.mid;
++                float b = s.mid - s.presence;
++                peak = std::max(peak, std::abs(v));
++                treble = std::max(treble, std::abs(air));
++                // Gentle harmonic excitation of the presence band. Back off
++                // on bright material so high frequency artifacts aren't boosted.
++                float clarity = adaptive ? std::clamp(1.f - 3.f * brightness / (.001f + slow), 0.f, 1.f) : 1.f;
++                detail[c] = .09f * s.bass + clarity * (.30f * air + .22f * b * b * b);
++            }
++            fast = flushTail(fast + attack * (peak - fast));
++            slow = flushTail(slow + release * (peak - slow));
++            brightness = flushTail(brightness + release * (treble - brightness));
++            mix = flushTail(mix + smooth * (target - mix));
++            float transient = std::clamp((fast - slow) / (.01f + fast), 0.f, 1.f);
++            if (lossy) suppressor.process(x, right ? 2 : 1, mix, transient);
++            float side = right ? .045f * (x[0] - x[1]) : 0;
++            for (int c = 0; c < (right ? 2 : 1); ++c) {
++                x[c] += mix * (detail[c] + (c ? -side : side) + .08f * transient * x[c]);
++            }
++            limiter.limit(x, right ? 2 : 1);
++            for (int c = 0; c < (right ? 2 : 1); ++c) {
++                float y = x[c];
++                if constexpr (sizeof(T) == 2) y = std::clamp(std::round(y * scale), -32768.f, 32767.f);
++                (c ? right : left)[i * stride] = static_cast<T>(y);
++            }
++        }
++    }
++};
++}
+diff --git a/native/cpp/TruePeak.hpp b/native/cpp/TruePeak.hpp
+new file mode 100644
+index 0000000..777ad83
+--- /dev/null
++++ b/native/cpp/TruePeak.hpp
+@@ -0,0 +1,76 @@
++#pragma once
++#include <algorithm>
++#include <cmath>
++
++namespace rnas {
++class TruePeak {
++    // ITU-R BS.1770-5 Annex 2, four phases, scaled by 8192.
++    static constexpr int taps[12][4] = {
++        {14,-239,-155,-68}, {90,240,271,122}, {-161,-424,-477,-218},
++        {272,730,832,390}, {-487,-1364,-1641,-838}, {1125,3810,6388,7964},
++        {7964,6388,3810,1125}, {-838,-1641,-1364,-487}, {390,832,730,272},
++        {-218,-477,-424,-161}, {122,271,240,90}, {-68,-155,-239,14}
++    };
++    // Transposed FIR: each incoming sample contributes to 12 consecutive
++    // oversampled groups. Bound every partial sum, including zero-padded
++    // track endings, so no additional output frames or flush are needed.
++    struct History {
++        float raw[12][4]{};
++        float output[12][4]{};
++    } history[2];
++    int head = 0;
++    float gain = 1;
++    float recovery, decay;
++    float previous[2]{}, slew = 0;
++public:
++    explicit TruePeak(int rate) : recovery(1.f - std::exp(-1.f / (.080f * rate))),
++        decay(std::exp(-1.f / (.001f * rate))) {}
++
++    void limit(float* samples, int channels) {
++        constexpr float ceiling = .82f; // Guard band for meter differences and PCM rounding.
++        float peak = 0;
++        float allowed = 1;
++        float step = 0;
++        for (int c = 0; c < channels; ++c) {
++            auto& h = history[c];
++            // Reserve attack headroom for abrupt steps before the main FIR
++            // lobes overlap. This avoids deep one-frame gain corrections.
++            float change = std::min(1.f, std::abs(samples[c] - previous[c]));
++            peak = std::max(peak, std::abs(samples[c]) * (1.f + .10f * change));
++            step = std::max(step, change);
++            previous[c] = samples[c];
++            for (int j = 0; j < 12; ++j) {
++                int slot = (head + j) % 12;
++                for (int p = 0; p < 4; ++p) {
++                    float term = samples[c] * (taps[j][p] / 8192.f);
++                    float& raw = h.raw[slot][p];
++                    raw += term;
++                    peak = std::max(peak, std::abs(raw));
++                    // A changing envelope can disturb cancellation between
++                    // taps. Constrain the actual emitted waveform separately.
++                    float prev = h.output[slot][p];
++                    if (std::abs(prev + allowed * term) > ceiling && term != 0)
++                        allowed = std::max(0.f, (std::copysign(ceiling, term) - prev) / term);
++                }
++            }
++        }
++        gain += recovery * (1.f - gain);
++        slew = std::max(slew * decay, step);
++        if (slew < 1.e-12f) slew = 0;
++        float target = .80f - .035f * slew;
++        if (peak * gain > target) gain = target / peak;
++        for (int c = 0; c < channels; ++c) {
++            auto& h = history[c];
++            samples[c] *= std::min(gain, allowed);
++            for (int j = 1; j < 12; ++j) {
++                auto& slot = h.output[(head + j) % 12];
++                for (int p = 0; p < 4; ++p)
++                    slot[p] += samples[c] * (taps[j][p] / 8192.f);
++            }
++            for (int p = 0; p < 4; ++p)
++                h.output[head][p] = h.raw[head][p] = 0;
++        }
++        head = (head + 1) % 12;
++    }
++};
++}
+diff --git a/native/ios/RNASDSP.h b/native/ios/RNASDSP.h
+new file mode 100644
+index 0000000..c2b18e1
+--- /dev/null
++++ b/native/ios/RNASDSP.h
+@@ -0,0 +1,3 @@
++#import <AVFoundation/AVFoundation.h>
++
++FOUNDATION_EXPORT void RNASAttach(AVPlayerItem * _Nonnull item);
+diff --git a/native/ios/RNASDSP.mm b/native/ios/RNASDSP.mm
+new file mode 100644
+index 0000000..9e48785
+--- /dev/null
++++ b/native/ios/RNASDSP.mm
+@@ -0,0 +1,116 @@
++#import "RNASDSP.h"
++#import <React/RCTBridgeModule.h>
++#import <MediaToolbox/MediaToolbox.h>
++#include "cpp/Enhancer.hpp"
++#include <optional>
++
++@interface RNASDSP : NSObject <RCTBridgeModule>
++@end
++@implementation RNASDSP
++RCT_EXPORT_MODULE()
+++ (BOOL)requiresMainQueueSetup { return NO; }
++RCT_EXPORT_METHOD(configure:(double)strength adaptive:(BOOL)adaptive lossyOnly:(BOOL)lossyOnly
++                  resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
++    rnas::configure(strength, adaptive, lossyOnly);
++    resolve(nil);
++}
++@end
++
++namespace {
++struct State {
++    bool lossy;
++    int bitrate;
++    int channels = 0, rate = 0;
++    bool planar = false, floating = false;
++    std::optional<rnas::Enhancer> dsp;
++    void reset() { dsp.emplace(rate, channels, bitrate, lossy); }
++};
++
++State* state(MTAudioProcessingTapRef tap) {
++    return static_cast<State*>(MTAudioProcessingTapGetStorage(tap));
++}
++void initialize(MTAudioProcessingTapRef, void* data, void** storage) { *storage = data; }
++void finalize(MTAudioProcessingTapRef tap) { delete state(tap); }
++void unprepare(MTAudioProcessingTapRef tap) { state(tap)->dsp.reset(); }
++
++void prepare(MTAudioProcessingTapRef tap, CMItemCount, const AudioStreamBasicDescription* f) {
++    State& s = *state(tap);
++    s.dsp.reset();
++    if (f->mFormatID != kAudioFormatLinearPCM || f->mSampleRate <= 0 ||
++        f->mChannelsPerFrame < 1 || f->mChannelsPerFrame > 2 ||
++        (f->mFormatFlags & kAudioFormatFlagIsBigEndian)) return;
++    s.channels = f->mChannelsPerFrame;
++    s.rate = f->mSampleRate;
++    s.planar = f->mFormatFlags & kAudioFormatFlagIsNonInterleaved;
++    s.floating = f->mFormatFlags & kAudioFormatFlagIsFloat;
++    if (s.floating ? f->mBitsPerChannel != 32 :
++        (f->mBitsPerChannel != 16 || !(f->mFormatFlags & kAudioFormatFlagIsSignedInteger))) return;
++    if (f->mBytesPerFrame != (s.planar ? 1 : s.channels) * f->mBitsPerChannel / 8) return;
++    s.reset();
++}
++
++template<class T>
++void render(State& s, AudioBufferList* list, int frames) {
++    int stride = s.planar ? 1 : s.channels;
++    unsigned buffers = s.planar ? s.channels : 1;
++    if (list->mNumberBuffers != buffers) return;
++    for (unsigned i = 0; i < buffers; ++i) {
++        auto& b = list->mBuffers[i];
++        if (!b.mData || b.mDataByteSize < sizeof(T) * stride * frames) return;
++    }
++    auto left = static_cast<T*>(list->mBuffers[0].mData);
++    auto right = s.channels == 1 ? nullptr :
++        (s.planar ? static_cast<T*>(list->mBuffers[1].mData) : left + 1);
++    s.dsp->process(left, right, stride, frames);
++}
++
++void process(MTAudioProcessingTapRef tap, CMItemCount requested, MTAudioProcessingTapFlags,
++             AudioBufferList* list, CMItemCount* frames, MTAudioProcessingTapFlags* flags) {
++    *frames = 0;
++    if (MTAudioProcessingTapGetSourceAudio(tap, requested, list, flags, nullptr, frames) != noErr ||
++        *frames <= 0) return;
++    State& s = *state(tap);
++    if (!s.dsp) return;
++    if (*flags & kMTAudioProcessingTapFlag_StartOfStream) s.reset();
++    if (s.floating) render<float>(s, list, *frames);
++    else render<int16_t>(s, list, *frames);
++}
++
++bool isLossy(FourCharCode codec) {
++    switch (codec) {
++        case 'aac ': case 'aach': case 'aacp': case 'aacl': case 'aace':
++        case 'aacf': case 'aacg': case 'aacs': case 'usac':
++        case '.mp1': case '.mp2': case '.mp3': case 'opus': case 'vorb':
++        case 'ac-3': case 'ec-3': case 'samr': case 'sawb': case 'ulaw': case 'alaw':
++            return true;
++        default: return false;
++    }
++}
++}
++
++void RNASAttach(AVPlayerItem* item) {
++    if (item.audioMix || item.asset.hasProtectedContent) return;
++    NSArray<AVAssetTrack*>* tracks = [item.asset tracksWithMediaType:AVMediaTypeAudio];
++    if (tracks.count != 1) return;
++    AVAssetTrack* track = tracks.firstObject;
++    NSArray* formats = track.formatDescriptions;
++    bool lossy = formats.count > 0;
++    for (id format in formats)
++        lossy &= isLossy(CMFormatDescriptionGetMediaSubType((__bridge CMFormatDescriptionRef)format));
++    auto data = new State{lossy, (int)track.estimatedDataRate};
++    MTAudioProcessingTapCallbacks callbacks = {kMTAudioProcessingTapCallbacksVersion_0,
++        data, initialize, finalize, prepare, unprepare, process};
++    MTAudioProcessingTapRef tap = nullptr;
++    if (MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks,
++        kMTAudioProcessingTapCreationFlag_PreEffects, &tap) != noErr) {
++        delete data;
++        return;
++    }
++    AVMutableAudioMixInputParameters* params =
++        [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:track];
++    params.audioTapProcessor = tap;
++    CFRelease(tap);
++    AVMutableAudioMix* mix = [AVMutableAudioMix audioMix];
++    mix.inputParameters = @[params];
++    item.audioMix = mix;
++}
+diff --git a/native/ios/RNASDSP.podspec b/native/ios/RNASDSP.podspec
+new file mode 100644
+index 0000000..9a0d400
+--- /dev/null
++++ b/native/ios/RNASDSP.podspec
+@@ -0,0 +1,16 @@
++Pod::Spec.new do |s|
++  s.name = 'RNASDSP'
++  s.version = '1.0.0'
++  s.summary = 'Local audio enhancement for rn-audio-stream'
++  s.homepage = 'https://github.com/DaBluLite/rn-audio-stream'
++  s.author = 'DaBluLite'
++  s.license = { :type => 'MIT', :file => 'RNAS-LICENSE' }
++  s.source = { :git => 'https://github.com/DaBluLite/rn-audio-stream.git', :tag => s.version }
++  s.ios.deployment_target = '13.0'
++  s.source_files = 'RNASDSP.{h,mm}', 'cpp/*.hpp'
++  s.public_header_files = 'RNASDSP.h'
++  s.private_header_files = 'cpp/*.hpp'
++  s.frameworks = 'AVFoundation', 'MediaToolbox'
++  s.pod_target_xcconfig = { 'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17', 'DEFINES_MODULE' => 'YES' }
++  s.dependency 'React-Core'
++end
+diff --git a/native/prepare.cjs b/native/prepare.cjs
+new file mode 100644
+index 0000000..89b04b0
+--- /dev/null
++++ b/native/prepare.cjs
+@@ -0,0 +1,49 @@
++// Generate local dependencies without editing node_modules or the package manager cache.
++const fs = require('node:fs');
++const path = require('node:path');
++const { execFileSync } = require('node:child_process');
++const [platform, destination] = process.argv.slice(2);
++if (!['android', 'ios'].includes(platform) || !destination)
++  throw Error('Usage: node prepare.cjs android|ios <new directory>');
++const android = platform === 'android';
++const [repo, tag, sha] = android
++  ? ['KotlinAudio', 'v2.1.0', 'bf71120704bfe4be2311cf86fc1e2ee1c3c702b7']
++  : ['SwiftAudioEx', '1.1.0', '7b506bebabd68b542256c0e1e55519fab5f4c092'];
++const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'rnas-'));
++const out = path.resolve(destination);
++function copy(from, to) {
++  fs.cpSync(from, path.join(out, to), { recursive: true });
++}
++function replace(file, match, replacement) {
++  const name = path.join(out, file);
++  const source = fs.readFileSync(name, 'utf8');
++  if (source.split(match).length !== 2) throw Error('Unexpected source: ' + name);
++  fs.writeFileSync(name, source.replace(match, replacement));
++}
++try {
++  if (fs.existsSync(out)) throw Error('Destination must be new');
++  execFileSync('git', ['clone', '-q', '--depth=1', '-b', tag,
++    'https://github.com/doublesymmetry/' + repo + '.git', temp]);
++  if (execFileSync('git', ['rev-parse', 'HEAD'], {cwd: temp}).toString().trim() !== sha)
++    throw Error('Unexpected upstream revision');
++  fs.mkdirSync(out, {recursive:true});
++  copy(path.join(temp, 'LICENSE'), 'LICENSE');
++  copy(path.join(__dirname, '../LICENSE.md'), 'RNAS-LICENSE');
++  copy(path.join(__dirname, platform), '.');
++  copy(path.join(__dirname, 'cpp'), 'cpp');
++  if (android) {
++    copy(path.join(temp, 'kotlin-audio/src/main'), 'src/main');
++    replace('src/main/java/com/doublesymmetry/kotlinaudio/players/BaseAudioPlayer.kt',
++      'ExoPlayer.Builder(context)', '// Modified by rn-audio-stream for PCM processing.\n        ExoPlayer.Builder(context, dev.dablulite.audio.AudioFactory(context))');
++  } else {
++    copy(path.join(temp, 'Sources'), 'Sources');
++    copy(path.join(temp, 'SwiftAudioEx.podspec'), 'SwiftAudioEx.podspec');
++    replace('SwiftAudioEx.podspec', 's.source_files', "s.dependency 'RNASDSP'\n  s.source_files");
++    const file = 'Sources/SwiftAudioEx/AVPlayerWrapper/AVPlayerWrapper.swift';
++    replace(file, 'forKeys: playableKeys,', 'forKeys: playableKeys + ["tracks"],');
++    replace(file, 'self.item = item;', 'if pendingAsset.statusOfValue(forKey: "tracks", error: nil) == .loaded { RNASAttach(item) }\n                    self.item = item;');
++    fs.writeFileSync(path.join(out,file), 'import RNASDSP\n' + fs.readFileSync(path.join(out,file),'utf8'));
++  }
++} finally {
++  fs.rmSync(temp, {recursive:true, force:true});
++}
+diff --git a/src/AudioPlayer.ts b/src/AudioPlayer.ts
+index bc6e195..7be3ea1 100644
+--- a/src/AudioPlayer.ts
++++ b/src/AudioPlayer.ts
+@@ -26,9 +26,11 @@ import type {
+ } from "./types";
+ import type { CastDevice, CastState, AudioPlayerOptionsWithCast } from "./types/cast";
+ import { CastEngine } from "./cast/CastEngine";
++import { configureEnhancement, type AudioEnhancement } from "./enhancement";
+ import { CacheManager } from "./cache";
+ 
+ const DEFAULT_OPTIONS: Required<AudioPlayerOptions> = {
++  audioEnhancement: { enabled: false },
+   volume: 1.0,
+   rate: 1.0,
+   repeatMode: "off",
+@@ -70,7 +72,11 @@ export class AudioPlayer {
+   private _castOpts: AudioPlayerOptionsWithCast | null = null;
+ 
+   constructor(options: AudioPlayerOptionsWithCache = {}) {
+-    this._opts = { ...DEFAULT_OPTIONS, ...options } as Required<AudioPlayerOptions>;
++    this._opts = {
++      ...DEFAULT_OPTIONS,
++      ...options,
++      audioEnhancement: options.audioEnhancement ?? DEFAULT_OPTIONS.audioEnhancement,
++    };
+     this._queue = new QueueManager(this._opts.shuffle);
+     this._streamUrlProvider = (options as AudioPlayerOptionsWithCache).streamUrlProvider;
+     const cOpts = (options as AudioPlayerOptionsWithCache).cache;
+@@ -223,9 +229,16 @@ export class AudioPlayer {
+     }
+   }
+ 
++  /** Replaces the settings on the shared local playback engine. */
++  async setAudioEnhancement(options: AudioEnhancement): Promise<void> {
++    await configureEnhancement(options);
++    this._opts.audioEnhancement = { ...options };
++  }
++
+   async init(icon?: number): Promise<void> {
+     if (this._initialized) return;
+     await this._cacheMgr?.init();
++    await configureEnhancement(this._opts.audioEnhancement);
+ 
+     try {
+       await TrackPlayer.setupPlayer({
+@@ -565,6 +578,7 @@ export class AudioPlayer {
+     this._castEngine?.destroy();
+     this._castEngine = null; this._useCast = false;
+     await TrackPlayer.stop();
++    await configureEnhancement({ enabled: false });
+     this._queue.clear();
+     this._listeners = {};
+     this._initialized = false;
+diff --git a/src/enhancement.ts b/src/enhancement.ts
+new file mode 100644
+index 0000000..83f6f2a
+--- /dev/null
++++ b/src/enhancement.ts
+@@ -0,0 +1,36 @@
++import { NativeModules } from "react-native";
++
++export type EnhancementMode = "adaptive" | "subtle" | "balanced" | "strong";
++
++export interface AudioEnhancement {
++  enabled: boolean;
++  /** Default adaptive. Fixed presets use 25%, 50% and 85% respectively. */
++  mode?: EnhancementMode;
++  /** Override the preset strength, in [0, 1], before adaptive scaling. */
++  strength?: number;
++  /** Only enhance recognized lossy codecs by default. */
++  lossyOnly?: boolean;
++  /** Force unmodified samples through this processor regardless of other settings. */
++  bitPerfect?: boolean;
++}
++
++const levels = { adaptive: 0.6, subtle: 0.25, balanced: 0.5, strong: 0.85 };
++
++export function isAudioEnhancementAvailable(): boolean {
++  return typeof NativeModules?.RNASDSP?.configure === "function";
++}
++
++export async function configureEnhancement(options: AudioEnhancement): Promise<void> {
++  const { mode = "adaptive", enabled, bitPerfect = false, lossyOnly = true } = options;
++  const strength = options.strength ?? levels[mode];
++  if (!Object.prototype.hasOwnProperty.call(levels, mode) ||
++      !Number.isFinite(strength) || strength < 0 || strength > 1) {
++    throw new RangeError("Invalid enhancement mode or strength (expected 0 to 1)");
++  }
++  const level = enabled && !bitPerfect ? strength : 0;
++  if (!isAudioEnhancementAvailable()) {
++    if (level) throw new Error("Audio enhancement requires the native RNASDSP adapter");
++    return;
++  }
++  await NativeModules.RNASDSP.configure(level, mode === "adaptive", lossyOnly);
++}
+diff --git a/src/index.ts b/src/index.ts
+index a5c58a5..84335be 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -41,4 +41,6 @@ export type {
+   PlayerEvents,
+   AudioPlayerOptions,
+   RemoteControlAction,
+-} from "./types";
+\ No newline at end of file
++} from "./types";
++export { isAudioEnhancementAvailable } from "./enhancement";
++export type { AudioEnhancement, EnhancementMode } from "./enhancement";
+diff --git a/src/types/index.ts b/src/types/index.ts
+index dc16156..75e0f1a 100644
+--- a/src/types/index.ts
++++ b/src/types/index.ts
+@@ -220,6 +220,7 @@ export interface PlayerEvents {
+  * Options passed to `AudioPlayer` constructor or `createAudioPlayer()`.
+  */
+ export interface AudioPlayerOptions {
++  audioEnhancement?: import("../enhancement").AudioEnhancement;
+   /**
+    * Initial volume. Default `1.0`.
+    */

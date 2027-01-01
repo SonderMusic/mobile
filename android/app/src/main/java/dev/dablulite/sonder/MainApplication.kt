@@ -14,6 +14,7 @@ class MainApplication : Application(), ReactApplication {
             context = applicationContext,
             packageList =
                 PackageList(this).packages.apply {
+                    add(dev.dablulite.audio.EnhancementPackage())
                     add(BtCodecPackage())
                     add(UsbAudioPackage())
                     add(CdmPackage())
